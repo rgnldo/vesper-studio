@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Vesper Studio — papel de parede dinâmico do Bluefin no GNOME Shell 51.
+#
+# Os XMLs NN-bluefin.xml da imagem não têm declaração <?xml ...?>. O GNOME Shell
+# 51 classifica esses arquivos como text/plain e falha ao carregar o fundo
+# ("Gly.LoaderError: Unknown image format: text/plain").
+#
+# Este utilitário gera uma cópia normalizada (com a declaração) em
+# ~/.local/share/backgrounds/bluefin-default.xml e aponta picture-uri para ela,
+# escolhendo o mesmo mês/hemisfério que /usr/libexec/bluefin-dynamic-wallpaper.
+# Só age quando o papel atual é o padrão do Bluefin ou a própria cópia; um papel
+# pessoal (imagem fixa, rotação, live wallpaper etc.) nunca é sobrescrito.
+set -euo pipefail
+
+SYSTEM_DIR="${BLUEFIN_WALLPAPER_DIR:-/usr/share/backgrounds/bluefin}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+BACKGROUND_DIR="$DATA_HOME/backgrounds"
+FIXED="$BACKGROUND_DIR/bluefin-default.xml"
+SCHEMA="org.gnome.desktop.background"
+
+current_uri() { gsettings get "$SCHEMA" "$1" 2>/dev/null | sed -e "s/^'//" -e "s/'$//"; }
+current_path() { local u; u="$(current_uri "$1")"; printf '%s' "${u#file://}"; }
+
+CUR_LIGHT="$(current_path picture-uri)"
+CUR_DARK="$(current_path picture-uri-dark)"
+is_bluefin_path() {
+    case "$1" in
+        "$FIXED" | "$SYSTEM_DIR"/*-bluefin.xml | /var/lib/bluefin/backgrounds/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+if ! is_bluefin_path "$CUR_LIGHT" || ! is_bluefin_path "$CUR_DARK"; then
+    echo "Papel de parede pessoal ativo; nada a alterar."
+    exit 0
+fi
+# Live Core can overlay its video while GNOME still points to the normalized
+# Bluefin XML. Do not change that backing wallpaper during playback.
+if gsettings get org.gnome.shell enabled-extensions 2>/dev/null |
+   grep -Fq "'live-core@vesper-studio'"; then
+    LIVE_VIDEO="$(gsettings get io.github.rgnldo.vesper.live-core video-path 2>/dev/null || true)"
+    if [[ -n "$LIVE_VIDEO" && "$LIVE_VIDEO" != "''" ]]; then
+        echo "Live Core ativo; papel de fundo preservado."
+        exit 0
+    fi
+fi
+
+MONTH_NUM=$((10#$(date +%m)))
+if LAT="$(/usr/libexec/get-geoclue-latitude 2>/dev/null)" && [[ "$LAT" =~ ^- ]]; then
+    # Hemisfério sul: meses de estação deslocados em 6, como no serviço do Bluefin.
+    MONTH_NUM=$(( (MONTH_NUM + 5) % 12 + 1 ))
+fi
+printf -v MONTH_PADDED '%02d' "$MONTH_NUM"
+SOURCE="$SYSTEM_DIR/${MONTH_PADDED}-bluefin.xml"
+if [[ ! -f "$SOURCE" ]]; then
+    echo "XML do Bluefin não encontrado: $SOURCE" >&2
+    exit 1
+fi
+
+mkdir -p "$BACKGROUND_DIR"
+TMP="$(mktemp "$BACKGROUND_DIR/.bluefin-default.XXXXXX")"
+trap 'rm -f -- "$TMP"' EXIT
+if head -c 64 "$SOURCE" | grep -q '<?xml'; then
+    cat -- "$SOURCE" > "$TMP"
+else
+    { printf '<?xml version="1.0" encoding="UTF-8"?>\n'; cat -- "$SOURCE"; } > "$TMP"
+fi
+chmod 0644 "$TMP"
+if [[ ! -f "$FIXED" ]] || ! cmp -s -- "$TMP" "$FIXED"; then
+    mv -f -- "$TMP" "$FIXED"
+fi
+trap - EXIT
+rm -f -- "$TMP"
+
+URI="file://$FIXED"
+if [[ "$(current_uri picture-uri)" != "$URI" ]]; then
+    gsettings set "$SCHEMA" picture-uri "'$URI'"
+fi
+if [[ "$(current_uri picture-uri-dark)" != "$URI" ]]; then
+    gsettings set "$SCHEMA" picture-uri-dark "'$URI'"
+fi
+echo "Papel de parede do Bluefin (${MONTH_PADDED}-bluefin.xml) normalizado em $FIXED."

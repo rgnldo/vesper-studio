@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" role="img" aria-label="Prévia do pacote de ícones Kora">
+  <rect width="480" height="270" rx="16" fill="#22262e"/>
+  <g>
+    <rect x="60" y="36" width="360" height="198" rx="14" fill="#2a2f39" stroke="#3a4150" stroke-width="2"/>
+    <g transform="translate(96 74)">
+      <rect width="52" height="52" rx="13" fill="#f57900"/>
+      <path d="M14 38 q12-14 24 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <circle cx="26" cy="20" r="7" fill="#fff"/>
+    </g>
+    <g transform="translate(170 74)">
+      <rect width="52" height="52" rx="13" fill="#3584e4"/>
+      <path d="M12 40 l14-12 14 12" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(244 74)">
+      <rect width="52" height="52" rx="13" fill="#33d17a"/>
+      <circle cx="26" cy="26" r="12" fill="none" stroke="#fff" stroke-width="4"/>
+      <path d="M26 14 v12 l8 6" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(318 74)">
+      <rect width="52" height="52" rx="13" fill="#e62d42"/>
+      <path d="M12 26 h24 M28 16 l10 10 -10 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(96 148)">
+      <rect width="52" height="52" rx="13" fill="#9141ac"/>
+      <rect x="14" y="14" width="24" height="24" rx="6" fill="none" stroke="#fff" stroke-width="4"/>
+    </g>
+    <g transform="translate(170 148)">
+      <rect width="52" height="52" rx="13" fill="#f5c211"/>
+      <path d="M26 12 v20 M26 32 l-8-8 M26 32 l8-8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(244 148)">
+      <rect width="52" height="52" rx="13" fill="#2190a4"/>
+      <path d="M14 38 q12-20 24 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(318 148)">
+      <rect width="52" height="52" rx="13" fill="#613d75"/>
+      <path d="M16 36 a10 10 0 0 1 20 0 z" fill="#fff"/>
+      <circle cx="26" cy="18" r="6" fill="#fff"/>
+    </g>
+  </g>
+</svg>

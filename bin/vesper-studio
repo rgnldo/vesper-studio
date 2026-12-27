@@ -1,0 +1,341 @@
+#!/usr/bin/env bash
+# Vesper Studio (Vesper) — inicializador do webapp local.
+# Inicia/reutiliza o servidor em 127.0.0.1 e abre a interface em uma janela
+# própria do Brave (Flatpak) ou no navegador padrão.
+
+set -euo pipefail
+
+APP_ID="vesper-studio"
+APP_NAME="Vesper"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+APP_DIR="$DATA_HOME/$APP_ID"
+SERVER="$APP_DIR/app/server.py"
+STATE_DIR="$STATE_HOME/$APP_ID"
+PID_FILE="$STATE_DIR/server.pid"
+PORT_FILE="$STATE_DIR/port"
+LOG_FILE="$STATE_DIR/server.log"
+BROWSER_LOG="$STATE_DIR/browser.log"
+LOCK_FILE="$STATE_DIR/launch.lock"
+
+usage() {
+  cat <<'EOF'
+Uso: vesper-studio [OPÇÃO]
+
+Sem opção, inicia o servidor local (se necessário) e abre a interface em uma
+janela própria do navegador.
+
+Opções:
+  --serve, --no-browser   Inicia/reutiliza o servidor e mostra o endereço local
+  --url                   Inicia/reutiliza o servidor e imprime apenas a URL
+  --status                Mostra se o servidor local está em execução
+  --stop                  Encerra o servidor local (não desinstala o webapp)
+  --foreground            Executa o servidor em primeiro plano (depuração)
+  -h, --help              Mostra esta ajuda
+
+Variáveis opcionais:
+  VESPER_STUDIO_NO_BROWSER=1     Não abre o navegador; imprime a URL
+  VESPER_STUDIO_BROWSER=comando  Navegador alternativo (chamado com --app=URL)
+  VESPER_STUDIO_PORT=porta       Porta usada apenas com --foreground
+
+Para desinstalar: vesper-studio-uninstall
+EOF
+}
+
+health_check() {
+  local url="$1"
+  python3 - "$url" <<'PY' >/dev/null 2>&1
+import json
+import sys
+import urllib.request
+
+url = sys.argv[1].rstrip("/") + "/api/health"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+try:
+    with opener.open(url, timeout=1.2) as response:
+        data = json.loads(response.read().decode("utf-8"))
+except Exception:
+    sys.exit(1)
+ok = data.get("ok") is True and data.get("app") == "vesper-studio"
+sys.exit(0 if ok else 1)
+PY
+}
+
+read_port() {
+  local raw port
+  [[ -r "$PORT_FILE" ]] || return 1
+  raw="$(<"$PORT_FILE")"
+  port="${raw//[^0-9]/}"
+  if [[ "$port" =~ ^[0-9]{4,5}$ ]] && (( port >= 1024 && port <= 65535 )); then
+    printf '%s' "$port"
+    return 0
+  fi
+  return 1
+}
+
+existing_server_url() {
+  local port url
+  port="$(read_port)" || return 1
+  url="http://127.0.0.1:${port}"
+  if health_check "$url"; then
+    printf '%s' "$url"
+    return 0
+  fi
+  return 1
+}
+
+stop_server() {
+  local pid="" raw="" cmd=""
+
+  if [[ -f "$PID_FILE" ]]; then
+    raw="$(<"$PID_FILE")"
+    pid="${raw//[^0-9]/}"
+  fi
+
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+    cmd="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+    if [[ "$cmd" == *"$SERVER"* || "$cmd" == *"${APP_ID}/app/server.py"* ]]; then
+      kill "$pid" 2>/dev/null || true
+      for _ in {1..40}; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.05
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+      rm -f -- "$PID_FILE" "$PORT_FILE"
+      echo "Servidor local do $APP_NAME encerrado."
+      return 0
+    fi
+  fi
+
+  rm -f -- "$PID_FILE" "$PORT_FILE"
+  echo "O servidor local do $APP_NAME não estava em execução."
+  return 0
+}
+
+ensure_server() {
+  local url port pid attempt size
+
+  if url="$(existing_server_url)"; then
+    SERVER_URL="$url"
+    return 0
+  fi
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "Python 3 não encontrado. Ele é necessário para executar o servidor local." >&2
+    return 1
+  fi
+
+  if [[ ! -f "$SERVER" ]]; then
+    echo "Aplicativo não instalado corretamente: $SERVER não existe." >&2
+    echo "Execute ./install.sh no diretório do projeto." >&2
+    return 1
+  fi
+
+  mkdir -p -- "$STATE_DIR"
+  exec 9>"$LOCK_FILE"
+  if command -v flock >/dev/null 2>&1; then
+    if ! flock -w 15 9; then
+      echo "Não foi possível obter o bloqueio de inicialização do servidor." >&2
+      exec 9>&-
+      return 1
+    fi
+  fi
+
+  # Outra janela pode ter iniciado o servidor enquanto esperávamos o bloqueio.
+  if url="$(existing_server_url)"; then
+    SERVER_URL="$url"
+    if command -v flock >/dev/null 2>&1; then flock -u 9 || true; fi
+    exec 9>&-
+    return 0
+  fi
+
+  port="$(python3 - <<'PY'
+import socket
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.bind(("127.0.0.1", 0))
+print(sock.getsockname()[1])
+sock.close()
+PY
+)"
+
+  if [[ -f "$LOG_FILE" ]]; then
+    size="$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)"
+    size="${size//[^0-9]/}"
+    size="${size:-0}"
+    if (( size > 1048576 )); then
+      mv -f -- "$LOG_FILE" "$LOG_FILE.1" || true
+    fi
+  fi
+
+  nohup env PYTHONDONTWRITEBYTECODE=1 python3 "$SERVER" \
+    --host 127.0.0.1 --port "$port" \
+    >>"$LOG_FILE" 2>&1 </dev/null 9>&- &
+  pid=$!
+  printf '%s\n' "$pid" >"$PID_FILE"
+  printf '%s\n' "$port" >"$PORT_FILE"
+
+  url="http://127.0.0.1:${port}"
+  for attempt in {1..120}; do
+    if health_check "$url"; then
+      SERVER_URL="$url"
+      if command -v flock >/dev/null 2>&1; then flock -u 9 || true; fi
+      exec 9>&-
+      return 0
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+
+  rm -f -- "$PID_FILE" "$PORT_FILE"
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+  fi
+  echo "Falha ao iniciar o servidor local do $APP_NAME." >&2
+  if [[ -f "$LOG_FILE" ]]; then
+    echo "Últimas linhas de $LOG_FILE:" >&2
+    tail -n 25 "$LOG_FILE" >&2 || true
+  fi
+  if command -v flock >/dev/null 2>&1; then flock -u 9 || true; fi
+  exec 9>&-
+  return 1
+}
+
+open_browser() {
+  local url="$1"
+
+  if [[ "${VESPER_STUDIO_NO_BROWSER:-}" == "1" ]]; then
+    printf '%s\n' "$url"
+    return 0
+  fi
+
+  if [[ -n "${VESPER_STUDIO_BROWSER:-}" ]]; then
+    if command -v "${VESPER_STUDIO_BROWSER}" >/dev/null 2>&1; then
+      nohup "${VESPER_STUDIO_BROWSER}" "--app=$url" >/dev/null 2>&1 &
+      return 0
+    fi
+    echo "Navegador configurado não encontrado: ${VESPER_STUDIO_BROWSER}" >&2
+  fi
+
+  mkdir -p -- "$STATE_DIR"
+  if [[ -f "$BROWSER_LOG" ]]; then
+    local bsize
+    bsize="$(wc -c < "$BROWSER_LOG" 2>/dev/null || echo 0)"
+    bsize="${bsize//[^0-9]/}"
+    bsize="${bsize:-0}"
+    if (( bsize > 1048576 )); then
+      mv -f -- "$BROWSER_LOG" "$BROWSER_LOG.1" || true
+    fi
+  fi
+
+  if command -v flatpak >/dev/null 2>&1 && flatpak info com.brave.Browser >/dev/null 2>&1; then
+    local flatpak_pid rc=0
+    # A saída do Brave fica em browser.log em vez de /dev/null: se o Flatpak
+    # falhar (ex.: portal de documentos fora do ar), o erro não some.
+    nohup flatpak run com.brave.Browser "--app=$url" \
+      "--class=$APP_ID" --window-size=1280,900 >>"$BROWSER_LOG" 2>&1 </dev/null &
+    flatpak_pid=$!
+    sleep 1.5
+    if ! kill -0 "$flatpak_pid" 2>/dev/null; then
+      wait "$flatpak_pid" || rc=$?
+      if (( rc == 0 )); then
+        return 0
+      fi
+      printf '%s: Brave Flatpak falhou (código %s); tentando o navegador padrão.\n' \
+        "$(date '+%F %T')" "$rc" >>"$BROWSER_LOG"
+      if command -v xdg-open >/dev/null 2>&1; then
+        nohup xdg-open "$url" >>"$BROWSER_LOG" 2>&1 </dev/null &
+        return 0
+      fi
+    else
+      # Continua em execução depois de 1,5 s: a janela está abrindo.
+      return 0
+    fi
+  fi
+
+  if command -v xdg-open >/dev/null 2>&1; then
+    nohup xdg-open "$url" >>"$BROWSER_LOG" 2>&1 </dev/null &
+    return 0
+  fi
+
+  echo "Não foi possível abrir a janela. Abra manualmente no navegador: $url (log: $BROWSER_LOG)" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "$APP_NAME" "Não foi possível abrir a janela. Abra manualmente: $url" >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
+MODE="open"
+case "${1:-}" in
+  "")
+    MODE="open"
+    ;;
+  --serve|--no-browser)
+    MODE="serve"
+    ;;
+  --url)
+    MODE="url"
+    ;;
+  --status)
+    MODE="status"
+    ;;
+  --stop)
+    MODE="stop"
+    ;;
+  --foreground)
+    if [[ ! -f "$SERVER" ]]; then
+      echo "Aplicativo não instalado corretamente: $SERVER não existe." >&2
+      exit 1
+    fi
+    exec env PYTHONDONTWRITEBYTECODE=1 python3 "$SERVER" \
+      --host 127.0.0.1 --port "${VESPER_STUDIO_PORT:-8765}"
+    ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "Opção desconhecida: $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
+
+case "$MODE" in
+  status)
+    if SERVER_URL="$(existing_server_url)"; then
+      echo "$APP_NAME em execução em $SERVER_URL"
+      if [[ -f "$PID_FILE" ]]; then
+        echo "PID: $(<"$PID_FILE")"
+      fi
+      echo "Log: $LOG_FILE"
+      exit 0
+    fi
+    echo "$APP_NAME parado (nenhum servidor local respondendo)."
+    exit 1
+    ;;
+  stop)
+    stop_server
+    exit 0
+    ;;
+esac
+
+if ! ensure_server; then
+  exit 1
+fi
+
+case "$MODE" in
+  url)
+    printf '%s\n' "$SERVER_URL"
+    ;;
+  serve)
+    printf 'Servidor local do %s ativo em %s\n' "$APP_NAME" "$SERVER_URL"
+    ;;
+  open)
+    open_browser "$SERVER_URL"
+    ;;
+esac

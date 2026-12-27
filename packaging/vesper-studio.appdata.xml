@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.rgnldo.vesper</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Vesper</name>
+  <summary>Desktop in Motion — a GNOME appearance studio</summary>
+  <description>
+    <p>A local studio for desktop themes, static backgrounds, wallpaper rotation
+    and live backgrounds on GNOME. The interface runs in your web browser.</p>
+  </description>
+  <launchable type="desktop-id">vesper-studio.desktop</launchable>
+  <url type="homepage">https://github.com/rgnldo/vesper-studio</url>
+  <url type="bugtracker">https://github.com/rgnldo/vesper-studio/issues</url>
+  <provides><binary>vesper-studio</binary></provides>
+  <content_rating type="oars-1.1"/>
+</component>

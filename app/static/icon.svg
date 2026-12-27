@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Vesper">
+  <defs>
+    <linearGradient id="bg" x1="56" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2f7df6"/>
+      <stop offset="0.46" stop-color="#15356b"/>
+      <stop offset="1" stop-color="#081226"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(112 76) rotate(48) scale(430 360)">
+      <stop stop-color="#9bdcff" stop-opacity="0.62"/>
+      <stop offset="0.55" stop-color="#2f7df6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sky" x1="170" y1="126" x2="330" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74d0ff"/>
+      <stop offset="0.52" stop-color="#3f7df2"/>
+      <stop offset="1" stop-color="#7a5cf5"/>
+    </linearGradient>
+    <linearGradient id="hillFar" x1="150" y1="230" x2="330" y2="310" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#123e7c"/>
+      <stop offset="1" stop-color="#0c2754"/>
+    </linearGradient>
+    <linearGradient id="hillNear" x1="160" y1="270" x2="360" y2="315" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0d2145"/>
+      <stop offset="1" stop-color="#07142b"/>
+    </linearGradient>
+    <clipPath id="screenClip">
+      <rect x="122" y="126" width="268" height="174" rx="24"/>
+    </clipPath>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#glow)"/>
+  <rect x="18" y="18" width="476" height="476" rx="114" fill="none" stroke="#d9ecff" stroke-opacity="0.25" stroke-width="3"/>
+
+  <!-- Monitor / wallpaper preview -->
+  <rect x="100" y="104" width="312" height="224" rx="40" fill="#06101f" fill-opacity="0.5"/>
+  <rect x="100" y="104" width="312" height="224" rx="40" fill="none" stroke="#e9f4ff" stroke-opacity="0.94" stroke-width="14"/>
+  <rect x="122" y="126" width="268" height="174" rx="24" fill="url(#sky)"/>
+  <g clip-path="url(#screenClip)">
+    <circle cx="328" cy="170" r="26" fill="#fff2bd" fill-opacity="0.96"/>
+    <circle cx="328" cy="170" r="42" fill="#fff2bd" fill-opacity="0.14"/>
+    <path d="M104 302 C148 242 192 230 230 266 C262 296 292 250 328 236 C356 226 388 246 410 282 L410 314 L104 314 Z" fill="url(#hillFar)"/>
+    <path d="M104 310 C148 272 186 272 228 296 C266 318 302 282 342 278 C372 276 394 290 410 308 L410 326 L104 326 Z" fill="url(#hillNear)"/>
+    <path d="M108 292 C148 240 190 232 228 264 C260 292 292 250 326 237" fill="none" stroke="#b8e7ff" stroke-opacity="0.52" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Stand -->
+  <rect x="232" y="336" width="48" height="38" rx="5" fill="#dce9fb" fill-opacity="0.88"/>
+  <rect x="168" y="368" width="176" height="24" rx="12" fill="#edf5ff" fill-opacity="0.94"/>
+
+  <!-- Theme color swatches -->
+  <g stroke="#f4f9ff" stroke-opacity="0.9" stroke-width="6">
+    <circle cx="136" cy="438" r="22" fill="#ff6f9f"/>
+    <circle cx="196" cy="438" r="22" fill="#f6bc4b"/>
+    <circle cx="256" cy="438" r="22" fill="#4fdaa8"/>
+    <circle cx="316" cy="438" r="22" fill="#6fb8ff"/>
+    <circle cx="376" cy="438" r="22" fill="#b58bff"/>
+  </g>
+</svg>

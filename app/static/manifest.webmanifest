@@ -1,0 +1,42 @@
+{
+  "id": "/vesper-studio",
+  "name": "Vesper — Live Studio",
+  "short_name": "Vesper",
+  "description": "Gerencie temas do GNOME, a rotação de papéis de parede e o papel de parede vivo no Bluefin, localmente.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "background_color": "#070c16",
+  "theme_color": "#0b1220",
+  "categories": [
+    "utilities",
+    "graphics",
+    "settings"
+  ],
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

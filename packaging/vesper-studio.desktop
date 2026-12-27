@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Vesper
+GenericName=Desktop Appearance Studio
+Comment=Desktop in Motion — wallpapers, themes and GNOME live backgrounds
+Exec=vesper-studio
+Icon=vesper-studio
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=wallpaper;live;theme;gnome;

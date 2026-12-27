@@ -1,0 +1,126 @@
+# Vesper — Desktop in Motion
+
+Estúdio local de aparência para GNOME: imagens, rotação, live wallpapers,
+temas GTK/Shell, ícones, cursor e integração opcional com GNOME Tweaks.
+
+**Projeto independente em fase inicial (0.1.0).** Baseado no snapshot 1.0.11
+do projeto anterior; créditos e licenças em [NOTICE.md](NOTICE.md).
+Não é uma correção para o Aura.
+
+## Baixar e executar
+
+Os [releases](https://github.com/rgnldo/vesper-studio/releases) oferecem:
+
+- `Vesper-VERSÃO-x86_64.AppImage`
+- o respectivo `.sha256`
+- código-fonte correspondente à tag
+
+```bash
+sha256sum -c Vesper-0.1.0-x86_64.AppImage.sha256
+chmod +x Vesper-0.1.0-x86_64.AppImage
+./Vesper-0.1.0-x86_64.AppImage
+```
+
+A interface abre no navegador padrão; o servidor escuta somente em loopback
+e protege alterações com validação de origem e token CSRF.
+
+```bash
+./Vesper-0.1.0-x86_64.AppImage --version
+./Vesper-0.1.0-x86_64.AppImage --serve   # imprime a URL sem abrir o navegador
+./Vesper-0.1.0-x86_64.AppImage --status
+./Vesper-0.1.0-x86_64.AppImage --stop
+```
+
+Sem FUSE, use `APPIMAGE_EXTRACT_AND_RUN=1 ./Vesper-...AppImage`.
+O modo `--appimage-extract` é outra opção. Fechar a aba não encerra o servidor;
+use `--stop`. O AppRun mantém uma cópia versionada do runtime no diretório de
+dados para o servidor não depender da montagem temporária do AppImage.
+
+## Requisitos e limites
+
+- Linux x86_64; build oficial em Ubuntu 22.04 (glibc 2.35 ou superior).
+- Python e Pillow são empacotados; não é preciso instalar Python para o Vesper.
+- GNOME, navegador, `gsettings`, `dconf`, `glib-compile-schemas`, `gjs`, GTK 4,
+  typelibs e GStreamer/codecs são **do host**. Não empacotamos outro Shell ou
+  drivers de GPU. `ffmpeg` no host habilita miniaturas de vídeo.
+- A extensão declara GNOME 50/51, herdado do snapshot. Isso não equivale a uma
+  matriz visual inteiramente validada. Primeira instalação pode exigir sair e
+  entrar na sessão Wayland para o Shell descobrir a extensão.
+- Não habilite dois motores de live wallpaper simultaneamente.
+- Imagens e temas estáticos usam as preferências reais do GNOME. IDs separados
+  evitam compartilhar o estado da aplicação, mas não isolam a aparência global.
+- A funcionalidade opcional de GNOME Tweaks gera outro AppImage e necessita
+  Python/PyGObject e GTK/libadwaita do host. É diferente do runtime do Vesper.
+- O desinstalador antigo da interface atende a instalação por código-fonte;
+  para AppImage, use `--stop` e remova o arquivo pelo seu gerenciador.
+
+## Atualizações por releases
+
+Não há atualização automática silenciosa nem updater dentro do app nesta versão.
+Para atualizar, baixe o novo release e confira seu checksum. Pare a versão
+anterior com `--stop`, substitua o arquivo e execute o novo AppImage. As
+preferências persistem nos diretórios XDG. Para voltar, pare o servidor e abra
+o AppImage anterior. Mudanças futuras de schema exigem migração compatível.
+
+**Ativação pendente:** o token usado na publicação inicial não tem escopo
+`workflow`. O workflow está em `packaging/github-actions-appimage.yml`, ainda
+inativo. Copie-o para `.github/workflows/appimage.yml` pelo GitHub ou com uma
+credencial autorizada para workflows, e envie o commit.
+
+Depois dessa ativação, cada commit/PR gera um artefato de teste pelo GitHub Actions.
+Uma tag `vX.Y.Z`,
+igual a `VERSION` em `app/server.py`, gera um release com AppImage e checksum,
+após os testes. A publicação precisa de Actions habilitado no repositório.
+
+## Desenvolvimento
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r packaging/requirements-build.txt
+python -m unittest discover -s tests -v
+python -m unittest discover -s tools -p 'test_*.py' -v
+python packaging/launcher.py --serve
+bash packaging/build-appimage.sh
+```
+
+O build exige `curl`, `sha256sum`, `flock`, `desktop-file-validate`, `mksquashfs`
+e as dependências do AppImage tool. O tool de build tem checksum fixado;
+se o upstream substituir o arquivo `continuous`, o build falha até revisão do
+novo hash. Refaça builds em checkout limpo; o script não apaga AppDirs existentes.
+
+Fluxo de manutenção:
+
+1. Criar branch e modificar código/recursos.
+2. Executar testes isolados e build.
+3. Validar visualmente desktop, overview, monitores, bloqueio e suspensão.
+4. Atualizar versão e changelog.
+5. Mesclar e criar tag: `git tag v0.1.1 && git push origin v0.1.1`.
+6. Conferir Actions e testar o AppImage publicado antes de recomendar atualização.
+
+Não declare correções visuais apenas por ausência de erros no log.
+Para ativar o workflow por CLI, após autorizar a permissão no GitHub:
+
+```bash
+gh auth refresh -h github.com -s workflow
+mkdir -p .github/workflows
+git mv packaging/github-actions-appimage.yml .github/workflows/appimage.yml
+git commit -m "ci: enable AppImage builds"
+git push origin main
+```
+
+Veja [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Dados
+
+`~/.config/vesper-studio`, `~/.local/state/vesper-studio`,
+`~/.cache/vesper-studio` e `~/.local/share/vesper-studio/runtime`.
+Respeitam as variáveis XDG. Runtimes antigos são conservados para rollback;
+não apague um runtime enquanto seu servidor estiver ativo.
+
+Extensão: `live-core@vesper-studio`.
+Schema: `io.github.rgnldo.vesper.live-core`.
+Renderer: `io.github.rgnldo.VesperRenderer`.
+
+O instalador por código-fonte (`install.sh`) está preservado como alternativa
+legada, não é necessário para usar o AppImage.

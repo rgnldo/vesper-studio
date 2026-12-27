@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+APPDIR="${APPDIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
+# A daemon cannot depend on the lifetime of the AppImage's FUSE mount.
+# Install the exact bundled runtime into an immutable, build-specific directory.
+BUILD_ID="$(cat "$APPDIR/build-id")"
+[[ "$BUILD_ID" =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid runtime build ID" >&2; exit 1; }
+ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/vesper-studio/runtime"
+mkdir -p "$ROOT"
+chmod 700 "$ROOT"
+exec 9>"$ROOT/.install.lock"
+flock 9
+DEST="$ROOT/$BUILD_ID"
+if [[ ! -x "$DEST/vesper-studio" ]]; then
+    STAGE="$(mktemp -d "$ROOT/.stage.XXXXXX")"
+    trap 'rm -rf -- "$STAGE"' EXIT
+    cp -a "$APPDIR/usr/vesper/." "$STAGE/"
+    mv "$STAGE" "$DEST"
+    trap - EXIT
+fi
+flock -u 9
+exec 9>&-
+exec "$DEST/vesper-studio" "$@"

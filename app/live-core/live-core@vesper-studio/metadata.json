@@ -1,0 +1,10 @@
+{
+  "name": "Vesper Live Core",
+  "description": "Núcleo de papel de parede vivo do webapp Vesper (fork embutido do Hanabi)",
+  "uuid": "live-core@vesper-studio",
+  "settings-schema": "io.github.rgnldo.vesper.live-core",
+  "session-modes": ["user", "unlock-dialog"],
+  "shell-version": ["50", "51"],
+  "url": "local:vesper-studio",
+  "version": 1
+}
