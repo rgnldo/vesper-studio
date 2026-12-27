@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4
+
+- Wallpaper ao vivo recupera sozinho ao desligar/religar a tela e ao suspender
+  e retomar; antes, só um novo login resolvia.
+- O renderer acompanha a geometria dos monitores e reconstrói janelas que
+  nasceram com tamanho zero durante a transição (vídeo tocando sem aparecer).
+- A extensão assina `org.gnome.ScreenSaver.ActiveChanged` e reenquadra o
+  wallpaper quando a tela acorda, além do caso de suspensão real.
+
 ## 0.1.3
 
 - Wallpaper ao vivo volta após suspender/resumir: o reinício do renderer agora
