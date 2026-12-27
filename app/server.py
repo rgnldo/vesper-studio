@@ -42,7 +42,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -846,10 +846,40 @@ def browse_home_dirs(raw_path: str = "") -> dict:
 
 
 def library_config_defaults() -> dict:
+    # Do not treat every personal picture/video as a wallpaper. Use dedicated
+    # existing directories only; an empty library stays empty until selected.
     return {
-        "static_folders": [str(HOME / "Imagens"), str(HOME / "Pictures")],
-        "live_folders": [str(HOME / "Imagens"), str(HOME / "Vídeos"), str(HOME / "Videos")],
+        "static_folders": normalize_library_folders([
+            str(HOME / "Imagens/Wallpapers"), str(HOME / "Pictures/Wallpapers"),
+        ], strict=False),
+        "live_folders": normalize_library_folders([
+            str(HOME / "Imagens/Live-Wallpapers"),
+            str(HOME / "Pictures/Live-Wallpapers"),
+            str(HOME / "Imagens/Wallpapers/Aura"),
+        ], strict=False),
     }
+
+
+def normalize_library_folders(value: list, *, strict: bool) -> list[str]:
+    folders = []
+    for raw in value:
+        if not isinstance(raw, str) or not raw.strip():
+            if strict:
+                raise AppError("Informe um caminho de pasta válido.")
+            continue
+        try:
+            path = Path(raw).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            if strict:
+                raise AppError(f"Pasta não encontrada: {raw}")
+            continue
+        if not path.is_dir() or not within_root(path, HOME):
+            if strict:
+                raise AppError("Configure somente pastas existentes dentro da pasta pessoal.")
+            continue
+        if str(path) not in folders:
+            folders.append(str(path))
+    return folders
 
 
 def read_library_config() -> dict:
@@ -865,44 +895,26 @@ def read_library_config() -> dict:
         value = data.get(field, defaults[field])
         if not isinstance(value, list):
             value = defaults[field]
-        folders = []
-        for raw in value:
-            if not isinstance(raw, str):
-                continue
-            try:
-                path = Path(raw).expanduser().resolve(strict=True)
-            except (OSError, RuntimeError):
-                continue
-            if path.is_dir() and within_root(path, HOME):
-                folders.append(str(path))
-        result[field] = folders or defaults[field]
+        # Never broaden a saved selection if it is empty or no longer exists.
+        result[field] = normalize_library_folders(value, strict=False)
     return result
 
 
 def save_library_config(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
-    config = {"static_folders": [], "live_folders": []}
+    if not any(field in payload for field in ("static_folders", "live_folders")):
+        raise AppError("Nenhuma biblioteca foi informada.")
+    # A change to live folders must not be blocked by the static defaults (or
+    # vice versa). Validate only the fields explicitly changed by the client.
+    config = read_library_config()
     for field in ("static_folders", "live_folders"):
-        value = payload.get(field)
+        if field not in payload:
+            continue
+        value = payload[field]
         if not isinstance(value, list):
             raise AppError(f"Lista inválida para {field}.")
-        folders = []
-        for raw in value:
-            if not isinstance(raw, str) or not raw.strip():
-                continue
-            try:
-                path = Path(raw).expanduser().resolve(strict=True)
-            except (OSError, RuntimeError):
-                raise AppError(f"Pasta não encontrada: {raw}")
-            if not path.is_dir():
-                raise AppError(f"Caminho não é uma pasta: {raw}")
-            if not within_root(path, HOME):
-                raise AppError("Configure somente pastas dentro da pasta pessoal.")
-            folders.append(str(path))
-        if not folders:
-            raise AppError("Adicione ao menos uma pasta válida.")
-        config[field] = folders
+        config[field] = normalize_library_folders(value, strict=True)
     LIBRARY_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix="library.", suffix=".json.tmp", dir=str(LIBRARY_CONFIG_FILE.parent))
     try:

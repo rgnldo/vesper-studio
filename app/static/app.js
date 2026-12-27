@@ -457,13 +457,13 @@ async function resetThemeToFactory() {
 
 function libraryFoldersLabel() {
   const folders = state?.library_config?.static_folders || [];
-  if (!folders.length) return "~/" + "Imagens";
+  if (!folders.length) return "nenhuma pasta configurada";
   return folders.map((folder) => abbreviateHome(folder)).join(", ");
 }
 
 function liveFoldersLabel() {
   const folders = state?.library_config?.live_folders || [];
-  if (!folders.length) return "pasta configurada";
+  if (!folders.length) return "nenhuma pasta configurada";
   return folders.map((folder) => abbreviateHome(folder)).join(", ");
 }
 
@@ -1463,17 +1463,11 @@ const FOLDER_PICKER_TARGETS = {
 };
 
 async function saveLibraryFolders(changedKind) {
-  const config = state.library_config || {};
   const staticValue = $("#static-library-folder")?.value.trim() || "";
   const liveValue = $("#live-library-folder-config")?.value.trim() || "";
-  const body = {
-    static_folders: changedKind === "static"
-      ? [staticValue]
-      : (config.static_folders?.length ? config.static_folders : [staticValue]),
-    live_folders: changedKind === "live"
-      ? [liveValue]
-      : (config.live_folders?.length ? config.live_folders : [liveValue]),
-  };
+  const body = changedKind === "live"
+    ? { live_folders: liveValue ? [liveValue] : [] }
+    : { static_folders: staticValue ? [staticValue] : [] };
   try {
     const result = await api("/api/wallpaper/library-config", {
       method: "POST",
@@ -1744,8 +1738,8 @@ function renderAll() {
   const libraryConfig = state.library_config || {};
   const staticFolder = $("#static-library-folder");
   const liveFolder = $("#live-library-folder-config");
-  if (staticFolder) staticFolder.value = libraryConfig.static_folders?.[0] ? abbreviateHome(libraryConfig.static_folders[0]) : "~/Imagens";
-  if (liveFolder) liveFolder.value = libraryConfig.live_folders?.[0] ? abbreviateHome(libraryConfig.live_folders[0]) : "~/Vídeos";
+  if (staticFolder) staticFolder.value = libraryConfig.static_folders?.[0] ? abbreviateHome(libraryConfig.static_folders[0]) : "";
+  if (liveFolder) liveFolder.value = libraryConfig.live_folders?.[0] ? abbreviateHome(libraryConfig.live_folders[0]) : "";
   renderAbout();
   renderTweaks();
   const scheme = state.theme.options.color_schemes.find((item) => item.value === state.theme.current.color_scheme);

@@ -4,7 +4,7 @@
  * Estratégia: rede primeiro (o servidor é local), cache como reserva.
  */
 
-const CACHE_NAME = "vesper-studio-static-v0.1.1";
+const CACHE_NAME = "vesper-studio-static-v0.1.2";
 const STATIC_ASSETS = [
   "/static/style.css",
   "/static/app.js",

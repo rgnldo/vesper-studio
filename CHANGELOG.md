@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- Salvar a pasta de vídeos não revalida nem sobrescreve a biblioteca de imagens.
+- Padrões incluem apenas pastas existentes e específicas de wallpapers,
+  sem varrer toda a biblioteca pessoal de imagens/vídeos.
+- Configuração vazia ou pasta removida não volta silenciosamente à busca ampla.
+- Caminhos duplicados são normalizados e eliminados da configuração.
+- Corrigida a persistência da pasta escolhida quando `~/Pictures` não existe.
+
 ## 0.1.1
 
 - Health do live wallpaper distingue relogin pendente, schema ausente e renderer

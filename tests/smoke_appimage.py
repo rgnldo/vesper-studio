@@ -1,6 +1,7 @@
 """Exercise the packaged runtime with isolated HOME/XDG and no GNOME writes."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -30,7 +31,22 @@ def main():
             with opener.open(url + "/api/health", timeout=5) as response:
                 assert json.load(response)["app"] == "vesper-studio"
             with opener.open(url, timeout=5) as response:
-                assert "Vesper" in response.read().decode()
+                html = response.read().decode()
+                assert "Vesper" in html
+            token = re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+            selected = Path(directory) / "selected-live"
+            selected.mkdir()
+            request = urllib.request.Request(
+                url + "/api/wallpaper/library-config",
+                data=json.dumps({"live_folders": [str(selected)]}).encode(),
+                headers={"Content-Type": "application/json", "X-CSRF-Token": token,
+                         "Origin": url},
+            )
+            with opener.open(request, timeout=30) as response:
+                data = json.load(response)
+                assert data["state"]["library_config"]["live_folders"] == [str(selected)]
+            saved = Path(env["XDG_CONFIG_HOME"]) / "vesper-studio/library.json"
+            assert json.loads(saved.read_text())["live_folders"] == [str(selected)]
             with opener.open(url + "/static/app.js", timeout=5) as response:
                 assert response.status == 200
             assert json.loads(run("--status").stdout)["ok"]
