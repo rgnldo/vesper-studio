@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -175,6 +176,72 @@ def adopt_running(home: Path, state_path: Path) -> dict:
     return state
 
 
+def version_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", text)[:3]) if re.search(r"\d", text) else ()
+
+
+def parse_checksum(text: str, filename: str) -> str | None:
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*") == filename and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            return parts[0]
+    return None
+
+
+def fetch_release(repo: str) -> dict:
+    # A API do GitHub tem limite de taxa sem autenticação; o redirecionamento
+    # de releases/latest resolve a última tag sem cota.
+    request = urllib.request.Request(
+        f"https://github.com/{repo}/releases/latest",
+        headers={"User-Agent": "vesper-studio-launcher"},
+    )
+    with urllib.request.urlopen(request, timeout=15) as response:
+        final = response.geturl()
+    tag = final.rstrip("/").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
+        raise RuntimeError("Resposta inválida do GitHub.")
+    return {"tag_name": tag, "assets": []}
+
+
+def download(url: str, destination: Path) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "vesper-studio-launcher"})
+    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as file:
+        shutil.copyfileobj(response, file)
+
+
+def update_from_github(install_path: Path, current_version: str, repo: str) -> str:
+    """Baixa o release publicado, confere o SHA-256 e substitui o AppImage.
+
+    O processo em execução usa a cópia já extraída em ~/.local/share; trocar o
+    arquivo no disco é seguro com o servidor ativo.
+    """
+    if os.environ.get("APPIMAGE") != str(install_path) or not install_path.is_file():
+        raise RuntimeError("A atualização automática exige o AppImage instalado.")
+    release = fetch_release(repo)
+    tag = str(release["tag_name"]).lstrip("v")
+    if version_tuple(tag) <= version_tuple(current_version):
+        return f"Já está na versão mais recente ({current_version})."
+    name = f"Vesper-{tag}-x86_64.AppImage"
+    assets = {asset.get("name"): asset.get("browser_download_url") for asset in release.get("assets", [])}
+    url = assets.get(name) or f"https://github.com/{repo}/releases/download/{tag}/{name}"
+    checksum_url = assets.get(name + ".sha256") or f"{url}.sha256"
+    temporary = install_path.with_name(f".{install_path.name}.update-{tag}")
+    checksum_file = temporary.with_name(temporary.name + ".sha256")
+    try:
+        download(url, temporary)
+        download(checksum_url, checksum_file)
+        expected = parse_checksum(checksum_file.read_text(), name)
+        digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
+        if not expected or digest != expected:
+            raise RuntimeError("Checksum SHA-256 não confere; atualização descartada.")
+        os.chmod(temporary, 0o755)
+        os.replace(temporary, install_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+        checksum_file.unlink(missing_ok=True)
+    return f"Atualizado para {tag}. Reabra o Vesper para usar a nova versão."
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Vesper — Desktop in Motion")
     action = parser.add_mutually_exclusive_group()
@@ -182,6 +249,8 @@ def main() -> int:
     action.add_argument("--serve", "--no-browser", "--url", action="store_true")
     action.add_argument("--status", action="store_true")
     action.add_argument("--stop", action="store_true")
+    action.add_argument("--update", action="store_true",
+                        help="Baixa o último release, confere o SHA-256 e substitui o AppImage")
     action.add_argument("--foreground", action="store_true")
     action.add_argument("--internal-server", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=0)
@@ -191,6 +260,11 @@ def main() -> int:
     import server
     if args.version:
         print(f"Vesper {server.VERSION}")
+        return 0
+    if args.update:
+        install_path = Path(os.environ.get("APPIMAGE") or sys.argv[0]).resolve()
+        message = update_from_github(install_path, server.VERSION, "rgnldo/vesper-studio")
+        print(message)
         return 0
     if args.internal_server or args.foreground:
         port = (args.port or 8765) if args.foreground else args.port

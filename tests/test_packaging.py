@@ -64,6 +64,33 @@ class PackagingTests(unittest.TestCase):
                 self.assertIsNone(launcher.port_from_log(log))
             self.assertIsNone(launcher.port_from_log(Path(directory) / "missing.log"))
 
+    def test_version_tuple_compares_semantically(self):
+        self.assertGreater(launcher.version_tuple("0.1.10"), launcher.version_tuple("0.1.9"))
+        self.assertGreater(launcher.version_tuple("v0.2.0"), launcher.version_tuple("0.1.3"))
+        self.assertEqual(launcher.version_tuple("0.1.3"), launcher.version_tuple("0.1.3"))
+        self.assertEqual(launcher.version_tuple("sem-numeros"), ())
+
+    def test_parse_checksum_accepts_only_matching_digests(self):
+        digest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        text = (f"{digest}  Vesper-0.1.4-x86_64.AppImage\n"
+                f"deadbeef *Vesper-0.1.4-x86_64.AppImage\n"
+                f"{digest}  Outro.Arquivo\n")
+        self.assertEqual(launcher.parse_checksum(text, "Vesper-0.1.4-x86_64.AppImage"), digest)
+        self.assertIsNone(launcher.parse_checksum(text, "Vesper-0.1.5-x86_64.AppImage"))
+
+    def test_update_refuses_outside_appimage_and_equal_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "Vesper"
+            fake.write_bytes(b"x")
+            release = {"tag_name": "v0.1.4", "assets": []}
+            with patch.dict(launcher.os.environ, {"APPIMAGE": str(fake)}), \
+                 patch.object(launcher, "fetch_release", return_value=release):
+                message = launcher.update_from_github(fake, "0.1.4", "rgnldo/vesper-studio")
+                self.assertIn("mais recente", message)
+            with patch.dict(launcher.os.environ, {"APPIMAGE": "/caminho/inexistente"}):
+                with self.assertRaisesRegex(RuntimeError, "AppImage"):
+                    launcher.update_from_github(fake, "0.1.2", "rgnldo/vesper-studio")
+
     def test_resource_paths_exist(self):
         self.assertTrue(server.STATIC_DIR.is_dir())
         self.assertTrue(server.LIVECORE_BUNDLE_DIR.is_dir())
