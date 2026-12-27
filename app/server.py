@@ -43,7 +43,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -1535,7 +1535,8 @@ def gdm_state() -> dict:
         snippet_installed = (
             GDM_SYSTEM_POSTER.is_file()
             and GDM_INSTALLED_SNIPPET.is_file()
-            and GDM_SYSTEM_POSTER.as_uri() in GDM_INSTALLED_SNIPPET.read_text(encoding="utf-8")
+            and GDM_INSTALLED_SNIPPET.read_text(encoding="utf-8")
+            == _gdm_snippet_content(GDM_SYSTEM_POSTER.as_uri())
         )
     except OSError:
         pass
@@ -1562,11 +1563,8 @@ def gdm_apply_commands() -> list[str]:
     ]
 
 
-def _gdm_write_snippet(poster_uri: str) -> Path:
-    snippet_dir = STATE_DIR / "gdm"
-    snippet_dir.mkdir(parents=True, exist_ok=True)
-    snippet = snippet_dir / GDM_SNIPPET_NAME
-    content = (
+def _gdm_snippet_content(poster_uri: str) -> str:
+    return (
         "# Gerado pelo Vesper — fundo estático da tela de login (GDM).\n"
         "# A tela de login não reproduz vídeo; esta imagem é estática.\n"
         "[org/gnome/desktop/background]\n"
@@ -1574,6 +1572,13 @@ def _gdm_write_snippet(poster_uri: str) -> Path:
         f"picture-uri-dark='{poster_uri}'\n"
         "picture-options='zoom'\n"
     )
+
+
+def _gdm_write_snippet(poster_uri: str) -> Path:
+    snippet_dir = STATE_DIR / "gdm"
+    snippet_dir.mkdir(parents=True, exist_ok=True)
+    snippet = snippet_dir / GDM_SNIPPET_NAME
+    content = _gdm_snippet_content(poster_uri)
     temporary = snippet.with_name(f".{snippet.name}.{os.getpid()}.tmp")
     temporary.write_text(content, encoding="utf-8")
     os.replace(temporary, snippet)
@@ -1656,6 +1661,50 @@ def gdm_generate_poster(payload: dict) -> dict:
         "is_video": is_video,
         "applied": False,
         "commands": gdm_apply_commands(),
+        "state": build_state(),
+    }
+
+
+def gdm_install() -> dict:
+    """Solicita autorização via polkit para instalar apenas os arquivos do GDM."""
+    if DRY_RUN:
+        raise AppError("Instalação indisponível no modo de teste.", 409)
+    snippet = STATE_DIR / "gdm" / GDM_SNIPPET_NAME
+    if not GDM_POSTER.is_file() or not snippet.is_file():
+        raise AppError("Prepare a imagem do GDM antes de instalar.", 409)
+    if snippet.read_text(encoding="utf-8") != _gdm_snippet_content(GDM_SYSTEM_POSTER.as_uri()):
+        raise AppError("Snippet desatualizado: prepare a imagem novamente.", 409)
+    pkexec = shutil.which("pkexec")
+    if not pkexec:
+        raise AppError("pkexec não encontrado. Use os comandos manuais exibidos na tela.", 409)
+    # Os destinos e o script são fixos; os caminhos de origem são argumentos
+    # posicionais, nunca interpolados no shell privilegiado.
+    script = (
+        "set -eu\n"
+        "/usr/bin/install -D -m 644 -- \"$1\" \"$2\"\n"
+        "/usr/bin/install -D -m 644 -- \"$3\" \"$4\"\n"
+        "/usr/bin/dconf update\n"
+    )
+    try:
+        result = subprocess.run(
+            [pkexec, "/bin/sh", "-c", script, "vesper-gdm",
+             str(GDM_POSTER), str(GDM_SYSTEM_POSTER), str(snippet), str(GDM_INSTALLED_SNIPPET)],
+            capture_output=True, text=True, timeout=180, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AppError("Tempo esgotado na autorização do administrador.", 504) from exc
+    except OSError as exc:
+        raise AppError(f"Não foi possível iniciar a autorização: {exc}", 500) from exc
+    if result.returncode != 0:
+        raise AppError(
+            "Instalação cancelada ou recusada pelo polkit. "
+            "Verifique o agente de autenticação ou use os comandos manuais. "
+            + (result.stderr or "").strip()[-300:],
+            409,
+        )
+    return {
+        "ok": True,
+        "message": "Imagem e snippet instalados. O tema do GDM pode ignorar essa configuração.",
         "state": build_state(),
     }
 
@@ -3145,6 +3194,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = browse_home_dirs(raw)
                 elif route == "/api/wallpaper/gdm-poster":
                     result = gdm_generate_poster(payload)
+                elif route == "/api/wallpaper/gdm-install":
+                    result = gdm_install()
                 elif route == "/api/wallpaper/import-folder":
                     result = import_wallpaper_folder(payload)
                 elif route == "/api/live-wallpaper":

@@ -1749,6 +1749,7 @@ function renderGdm() {
       ? "Imagem pronta"
       : "Sem imagem";
   poster.hidden = !gdm.poster_exists;
+  $("#btn-gdm-install").disabled = !gdm.poster_exists;
   poster.src = gdm.poster_exists ? gdm.poster_url : "";
   if (placeholderText) {
     placeholderText.textContent = gdm.poster_exists
@@ -1762,7 +1763,7 @@ function renderGdm() {
       : "Escolha a fonte acima; o GDM receberá uma imagem estática.";
   }
   if (note) {
-    note.textContent = "Instalar no GDM exige administrador; o Vesper não executa sudo. Os comandos aparecem após preparar a imagem.";
+    note.textContent = "Prepare a imagem e clique em Instalar para autorizar pelo polkit. Se não houver agente de autenticação, use os comandos manuais.";
   }
 }
 
@@ -1793,6 +1794,25 @@ async function generateGdmPoster() {
   } finally {
     button.disabled = false;
     button.textContent = "Preparar imagem do GDM";
+  }
+}
+
+async function installGdmPoster() {
+  const button = $("#btn-gdm-install");
+  const note = $("#gdm-note");
+  button.disabled = true;
+  button.textContent = "Aguardando autorização…";
+  try {
+    const result = await api("/api/wallpaper/gdm-install", { method: "POST", body: {} });
+    state = result.state;
+    renderGdm();
+    if (note) note.textContent = result.message;
+    $("#gdm-commands-wrap").hidden = true;
+  } catch (error) {
+    if (note) note.textContent = error?.message || "Não foi possível instalar no GDM.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Instalar no GDM (pedir senha)";
   }
 }
 
@@ -1966,6 +1986,7 @@ function bindEvents() {
     liveWallpaperAction({ action: state.live_wallpaper.paused ? "resume" : "pause" });
   });
   $("#btn-gdm-generate").addEventListener("click", generateGdmPoster);
+  $("#btn-gdm-install").addEventListener("click", installGdmPoster);
   $("#gdm-source").addEventListener("change", () => {
     $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
   });

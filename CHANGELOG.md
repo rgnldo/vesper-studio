@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+
+- Botão "Instalar no GDM (pedir senha)" solicita autorização de administrador
+  pelo polkit e instala a imagem, o snippet dconf e atualiza o banco do GDM.
+  Se não houver agente de autenticação, os comandos manuais continuam visíveis.
+
 ## 0.1.9
 
 - A tela de login permite preparar uma imagem da biblioteca, o wallpaper atual

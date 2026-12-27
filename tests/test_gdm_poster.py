@@ -1,6 +1,7 @@
 """Poster do GDM: snippet dconf e caminhos, sem escrever fora do usuário."""
 from contextlib import ExitStack
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -97,6 +98,37 @@ class GdmPosterTests(unittest.TestCase):
         self.assertFalse(state["supports_video"])
         self.assertIn("poster_path", state)
         self.assertTrue(state["requires_admin"])
+
+    def test_install_uses_polkit_without_executing_root_in_tests(self):
+        server.GDM_POSTER.write_bytes(b"jpeg")
+        snippet = server._gdm_write_snippet(server.GDM_SYSTEM_POSTER.as_uri())
+        snippet.write_text(snippet.read_text() + "[other]\nkey='value'\n")
+        with self.assertRaisesRegex(server.AppError, "desatualizado"):
+            server.gdm_install()
+        server._gdm_write_snippet(server.GDM_SYSTEM_POSTER.as_uri())
+        with patch.object(server.shutil, "which", return_value="/usr/bin/pkexec"), \
+             patch.object(server.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            result = server.gdm_install()
+        self.assertTrue(result["ok"])
+        args = next(call.args[0] for call in run.call_args_list
+                    if call.args[0][0] == "/usr/bin/pkexec")
+        self.assertEqual(args[:3], ["/usr/bin/pkexec", "/bin/sh", "-c"])
+        self.assertEqual(args[5], str(server.GDM_POSTER))
+        self.assertEqual(args[6], str(server.GDM_SYSTEM_POSTER))
+        self.assertEqual(args[7], str(self.work / "state/gdm" / server.GDM_SNIPPET_NAME))
+        self.assertIn('"$1" "$2"', args[3])
+
+    def test_install_requires_preparation_and_reports_denial(self):
+        with self.assertRaises(server.AppError):
+            server.gdm_install()
+        server.GDM_POSTER.write_bytes(b"jpeg")
+        server._gdm_write_snippet(server.GDM_SYSTEM_POSTER.as_uri())
+        with patch.object(server.shutil, "which", return_value="/usr/bin/pkexec"), \
+             patch.object(server.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 127, "", "Not authorized")):
+            with self.assertRaisesRegex(server.AppError, "polkit"):
+                server.gdm_install()
 
 
 if __name__ == "__main__":

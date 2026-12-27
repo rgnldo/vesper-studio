@@ -28,8 +28,10 @@ e protege alterações com validação de origem e token CSRF.
 
 O Vesper prepara uma imagem estática do wallpaper atual, de uma imagem da
 biblioteca ou de um quadro do vídeo ativo. A tela de login não reproduz vídeo.
-Para instalar a imagem e o snippet dconf, execute manualmente os comandos
-`sudo` exibidos na interface; o aplicativo não solicita root. A imagem é
+Para instalar a imagem e o snippet dconf, clique em **Instalar no GDM (pedir
+senha)**: o polkit solicita autorização de administrador, sem executar o
+servidor inteiro como root. Se não houver agente de autenticação, execute
+manualmente os comandos `sudo` exibidos na interface. A imagem é
 instalada em `/usr/local/share/backgrounds` para ficar acessível ao usuário
 `gdm` (não dentro de `~`). Dependendo do tema e da versão do GNOME, o greeter
 pode ignorar as configurações de fundo do dconf. Não reinicie o GDM durante
