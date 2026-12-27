@@ -65,6 +65,15 @@ fi
 # Pin tool bytes even though upstream's download URL is a moving release.
 echo "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  $TOOL" | sha256sum --check
 chmod +x "$TOOL"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" \
+# O AppManager do usuário atualiza AppImages por zsync; sem updateinformation
+# embutida e sem asset .zsync na release, a atualização falha silenciosamente.
+command -v zsyncmake >/dev/null || { echo "Instale o pacote zsync para gerar o .zsync da release" >&2; exit 1; }
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -u "gh-releases-zsync|rgnldo|vesper-studio|latest|*x86_64.AppImage.zsync" \
     "$APPDIR" "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage"
+# appimagetool grava URL relativa no .zsync; o atualizador precisa da URL
+# absoluta do download na release correspondente.
+zsyncmake -u "https://github.com/rgnldo/vesper-studio/releases/download/v$VERSION/Vesper-$VERSION-x86_64.AppImage" \
+    -o "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage.zsync" \
+    "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage"
+rm -f "$ROOT/Vesper-$VERSION-x86_64.AppImage.zsync"
 (cd dist && sha256sum "Vesper-$VERSION-x86_64.AppImage" > "Vesper-$VERSION-x86_64.AppImage.sha256")
