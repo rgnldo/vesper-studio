@@ -1898,6 +1898,10 @@ def hanabi_loaded_by_shell(force: bool = False) -> bool:
     com frequência, isso virava um processo por poucos segundos. O resultado
     fica em cache por 15 s; ações que precisam de certeza usam force=True.
     """
+    # No teste isolado não há Shell nem gnome-extensions. A ausência do
+    # componente não deve transformar uma atualização da biblioteca em 500.
+    if DRY_RUN:
+        return False
     now = time.monotonic()
     if not force and now - float(_LOADED_CACHE["at"]) < _LOADED_CACHE_TTL:
         return bool(_LOADED_CACHE["value"])
