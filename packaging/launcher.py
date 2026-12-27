@@ -21,6 +21,19 @@ APP_ID = "vesper-studio"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
 
+def configure_ca_bundle() -> None:
+    """Use the host trust store when the bundled OpenSSL has different defaults."""
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return
+    for candidate in ("/etc/pki/tls/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if Path(candidate).is_file():
+            os.environ["SSL_CERT_FILE"] = candidate
+            return
+
+
+configure_ca_bundle()
+
+
 def command() -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable]

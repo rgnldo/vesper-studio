@@ -17,6 +17,18 @@ import server
 
 
 class PackagingTests(unittest.TestCase):
+    def test_ca_bundle_uses_host_store_without_overriding_user_settings(self):
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(launcher.Path, "is_file", autospec=True, side_effect=lambda path: str(path) == "/etc/ssl/certs/ca-certificates.crt"):
+            launcher.configure_ca_bundle()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], "/etc/ssl/certs/ca-certificates.crt")
+        with patch.dict(os.environ, {"SSL_CERT_FILE": "/custom/ca.pem"}, clear=True):
+            launcher.configure_ca_bundle()
+            self.assertEqual(os.environ["SSL_CERT_FILE"], "/custom/ca.pem")
+        with patch.dict(os.environ, {"SSL_CERT_DIR": "/custom/certs"}, clear=True):
+            launcher.configure_ca_bundle()
+            self.assertNotIn("SSL_CERT_FILE", os.environ)
+
     def test_identity_is_consistent(self):
         extension = ROOT / "app/live-core" / server.HANABI_UUID
         metadata = json.loads((extension / "metadata.json").read_text())
