@@ -8,9 +8,13 @@
   suspensão). Antes, só um novo login resolvia.
 - `--stop` só encerra o servidor quando o PID registrado ainda corresponde ao
   dono, horário de início e comando; reinício de PID não encerra processo alheio.
+- Servidor vivo sem estado válido (formato antigo ou arquivo corrompido) é
+  adotado em vez de iniciar um segundo em paralelo; `--stop` também encerra
+  servidores residuais verificados.
 - Diretório de estado reforçado para 0700 mesmo se preexistente.
 - Runtimes extraídos de versões antigas (~43 MB cada) são removidos ao iniciar
-  uma nova sessão, desde que nenhum processo vivo os utilize.
+  uma nova sessão; qualquer processo executando de dentro de um runtime o
+  protege, inclusive uso em primeiro plano.
 
 ## 0.1.2
 

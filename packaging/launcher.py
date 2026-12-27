@@ -92,6 +92,8 @@ def prune_stale_runtimes() -> None:
         match = re.search(r"vesper-studio/runtime/([a-f0-9]{64})/", str(candidate))
         if match:
             live.add(match.group(1))
+    # Qualquer processo executando de dentro de um runtime é protegido,
+    # inclusive uso em --foreground; só o argv não bastaria.
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
@@ -99,20 +101,78 @@ def prune_stale_runtimes() -> None:
             if entry.stat().st_uid != os.getuid():
                 continue
             exe = entry.joinpath("exe").readlink()
-            args = entry.joinpath("cmdline").read_bytes().split(b"\0")
         except OSError:
             continue
-        if b"--internal-server" in args and any(b"vesper" in arg for arg in args):
-            for arg in args:
-                if b"vesper-studio/runtime/" in arg or b"vesper-studio/runtime/" in os.fsdecode(exe):
-                    token = os.fsdecode(arg if b"vesper-studio/runtime/" in arg else exe)
-                    segment = token.split("vesper-studio/runtime/", 1)[1].split("/", 1)[0]
-                    if re.fullmatch(r"[a-f0-9]{64}", segment):
-                        live.add(segment)
+        match = re.search(r"vesper-studio/runtime/([a-f0-9]{64})/", os.fsdecode(exe))
+        if match:
+            live.add(match.group(1))
     for directory in root.iterdir():
         if directory.name in live or not re.fullmatch(r"[a-f0-9]{64}", directory.name):
             continue
         shutil.rmtree(directory, ignore_errors=True)
+
+
+def scan_internal_servers() -> list[dict]:
+    """Servidores internos vivos do usuário, mesmo sem estado válido no disco."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid():
+                continue
+            cmdline = entry.joinpath("cmdline").read_bytes().split(b"\0")
+            stat_fields = entry.joinpath("stat").read_text().rsplit(")", 1)[1].split()
+        except (OSError, ValueError, IndexError):
+            continue
+        if stat_fields[0] == "Z" or b"--internal-server" not in cmdline:
+            continue
+        if not any(b"vesper-studio/runtime/" in arg for arg in cmdline):
+            continue
+        found.append({"pid": int(entry.name), "start": stat_fields[19]})
+    return found
+
+
+def port_from_log(log_path: Path) -> int | None:
+    try:
+        text = log_path.read_text()
+    except OSError:
+        return None
+    marker = "http://127.0.0.1:"
+    seen = set()
+    for line in reversed(text.splitlines()):
+        if marker not in line:
+            continue
+        try:
+            port = int(line.rsplit(marker, 1)[1].strip())
+        except ValueError:
+            continue
+        if 1024 <= port <= 65535 and port not in seen:
+            seen.add(port)
+            if health(port):
+                return port
+    return None
+
+
+def adopt_running(home: Path, state_path: Path) -> dict:
+    """Reconstrói o estado a partir de um servidor vivo sem estado válido."""
+    servers = scan_internal_servers()
+    if not servers:
+        return {}
+    port = port_from_log(home / "server.log")
+    if not port:
+        return {}
+    running = health(port)
+    if not running:
+        return {}
+    identity = next((s for s in servers if s["pid"] == running.get("pid")), servers[0])
+    state = {"port": port, "pid": identity["pid"], "start": identity["start"],
+             "version": running["version"]}
+    temporary = state_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state))
+    temporary.chmod(0o600)
+    temporary.replace(state_path)
+    return state
 
 
 def main() -> int:
@@ -145,13 +205,33 @@ def main() -> int:
         state = read_state(state_path)
         running = health(state["port"]) if state else {}
         if args.status:
+            if not running and scan_internal_servers():
+                state = adopt_running(home, state_path)
+                running = health(state["port"]) if state else {}
             print(json.dumps(running or {"ok": False}))
             return 0 if running else 1
         if args.stop:
             if running:
                 stop(state)
+            # Servidores residuais de versões antigas (sem estado válido)
+            # também pertencem ao Vesper; encerrá-los não deixa órfãos.
+            for extra in scan_internal_servers():
+                identity = process_identity(extra["pid"])
+                if (identity and str(identity["start"]) == str(extra["start"])
+                        and b"--internal-server" in identity["cmdline"]):
+                    os.kill(extra["pid"], signal.SIGTERM)
             state_path.unlink(missing_ok=True)
             return 0
+        if not running and scan_internal_servers():
+            # Estado ausente, corrompido ou de formato antigo: adotar o
+            # servidor vivo evita iniciar um segundo em paralelo.
+            state = adopt_running(home, state_path)
+            running = health(state["port"]) if state else {}
+            if not running:
+                raise RuntimeError(
+                    "Existe um servidor Vesper ativo que não responde. "
+                    "Use --stop ou reinicie a sessão antes de abrir."
+                )
         if running and running["version"] != server.VERSION:
             raise RuntimeError("Outra versão está ativa. Execute --stop antes de atualizar.")
         if not running:

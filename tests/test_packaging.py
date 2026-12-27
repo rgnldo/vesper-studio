@@ -49,6 +49,21 @@ class PackagingTests(unittest.TestCase):
                 launcher.stop({"pid": launcher.os.getpid(), "start": "1"})
             kill.assert_not_called()
 
+    def test_port_from_log_prefers_healthy_recent_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "server.log"
+            log.write_text(
+                "Vesper 0.1.2 em http://127.0.0.1:8765\n"
+                "http://127.0.0.1:1\n"
+                "http://127.0.0.1:notaport\n"
+                "Vesper 0.1.3 em http://127.0.0.1:12345\n"
+            )
+            with patch.object(launcher, "health", side_effect=lambda port: port == 12345):
+                self.assertEqual(launcher.port_from_log(log), 12345)
+            with patch.object(launcher, "health", return_value=False):
+                self.assertIsNone(launcher.port_from_log(log))
+            self.assertIsNone(launcher.port_from_log(Path(directory) / "missing.log"))
+
     def test_resource_paths_exist(self):
         self.assertTrue(server.STATIC_DIR.is_dir())
         self.assertTrue(server.LIVECORE_BUNDLE_DIR.is_dir())
