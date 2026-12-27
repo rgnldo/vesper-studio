@@ -69,14 +69,17 @@ def main() -> int:
     action.add_argument("--stop", action="store_true")
     action.add_argument("--foreground", action="store_true")
     action.add_argument("--internal-server", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port deve ficar entre 0 e 65535")
     import server
     if args.version:
         print(f"Vesper {server.VERSION}")
         return 0
     if args.internal_server or args.foreground:
-        sys.argv = [sys.argv[0], "--port", str(args.port)]
+        port = (args.port or 8765) if args.foreground else args.port
+        sys.argv = [sys.argv[0], "--port", str(port)]
         return server.main()
     home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / APP_ID
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -102,7 +105,7 @@ def main() -> int:
             offset = log_path.stat().st_size if log_path.exists() else 0
             with log_path.open("a") as log:
                 child = subprocess.Popen(
-                    command() + ["--internal-server", "--port", "0"],
+                    command() + ["--internal-server", "--port", str(args.port)],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     start_new_session=True, close_fds=True,
                 )

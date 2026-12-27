@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1
+
+- Health do live wallpaper distingue relogin pendente, schema ausente e renderer
+  indisponível; nenhuma tentativa de encerrar a sessão do usuário.
+- Pasta vazia permitida ao salvar ajustes com rotação desligada; pasta válida
+  obrigatória ao habilitar rotação.
+- Falha de renderer após recuperação retorna 503, não falso sucesso.
+- Log registra o motivo das respostas de erro, sem corpo da requisição/token.
+- Biblioteca respeita o bloqueio de ativação antes do primeiro relogin.
+- Launcher aceita porta explícita para manter a URL ao reiniciar/atualizar.
+- Cache estático versionado para evitar JavaScript antigo após atualização.
+
 ## 0.1.0
 
 - Publicação inicial como Vesper, preservando o código e o fluxo do snapshot 1.0.11.

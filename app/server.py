@@ -42,7 +42,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2233,7 +2233,24 @@ def hanabi_renderer_health() -> dict:
     video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
     active = enabled and bool(video_path)
     pids = hanabi_renderer_pids() if enabled else []
+    if not installed:
+        status = "not_installed"
+    elif not available:
+        status = "schema_unavailable"
+    elif not loaded:
+        status = "needs_relogin"
+    elif not active:
+        status = "inactive"
+    elif len(pids) != 1:
+        status = "renderer_unavailable"
+    else:
+        status = "running"
     return {
+        "status": status,
+        "installed": installed,
+        "loaded": loaded,
+        "schema_available": available,
+        "needs_relogin": installed and not loaded,
         "active": active,
         "playing": hanabi_renderer_playing() if active else None,
         "renderer_processes": len(pids),
@@ -2446,7 +2463,13 @@ def apply_live_wallpaper(payload: dict) -> dict:
         # A extensão pode já estar habilitada com o renderer morto ou preso:
         # espera o renderer ficar de pé e, se não ficar, recria uma vez.
         if not hanabi_wait_for_renderer(timeout=6.0):
-            hanabi_restart_renderer(force=True)
+            if not hanabi_restart_renderer(force=True):
+                raise AppError(
+                    "O GNOME não confirmou a reprodução do vídeo após a recuperação. "
+                    "A ativação não foi concluída. Verifique os logs do renderer "
+                    "no journal do usuário e os plugins GStreamer do sistema.",
+                    503,
+                )
         message = (
             f"Papel de parede vivo ativado com {video.name}. Use Pausar para congelar "
             "o vídeo ou Desativar para voltar ao papel de parede comum."
@@ -2529,17 +2552,31 @@ def apply_live_wallpaper(payload: dict) -> dict:
             raw = payload["change_wallpaper_directory"]
             if not isinstance(raw, str):
                 raise AppError("Pasta da rotação interna inválida.")
-            path = Path(raw).expanduser()
-            if path.is_absolute():
-                try:
-                    path = path.resolve(strict=True)
-                except (OSError, RuntimeError):
-                    raise AppError("Pasta da rotação interna não encontrada.")
+            if not raw.strip():
+                rotation_enabled = updates.get(
+                    "change-wallpaper",
+                    gsettings_get_bool(HANABI_SCHEMA, "change-wallpaper"),
+                )
+                if rotation_enabled:
+                    raise AppError("Escolha uma pasta para ativar a rotação automática.")
+                updates["change-wallpaper-directory-path"] = ""
             else:
-                raise AppError("Informe o caminho absoluto da pasta da rotação interna.")
-            if not path.is_dir() or not within_root(path, HOME):
-                raise AppError("A pasta da rotação interna deve existir dentro da pasta pessoal.")
-            updates["change-wallpaper-directory-path"] = str(path)
+                path = Path(raw).expanduser()
+                if path.is_absolute():
+                    try:
+                        path = path.resolve(strict=True)
+                    except (OSError, RuntimeError):
+                        raise AppError("Pasta da rotação interna não encontrada.")
+                else:
+                    raise AppError("Informe o caminho absoluto da pasta da rotação interna.")
+                if not path.is_dir() or not within_root(path, HOME):
+                    raise AppError("A pasta da rotação interna deve existir dentro da pasta pessoal.")
+                updates["change-wallpaper-directory-path"] = str(path)
+        if updates.get("change-wallpaper") is True and "change-wallpaper-directory-path" not in updates:
+            directory = gsettings_get_string(HANABI_SCHEMA, "change-wallpaper-directory-path")
+            candidate = Path(directory).expanduser() if directory else None
+            if candidate is None or not candidate.is_dir() or not within_root(candidate.resolve(), HOME):
+                raise AppError("Escolha uma pasta válida para ativar a rotação automática.")
         if "corner_radius" in payload:
             value = payload["corner_radius"]
             if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 100:
@@ -2753,6 +2790,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                 pass
 
     def _send_json(self, data: object, status: int = 200) -> None:
+        if status >= 400 and isinstance(data, dict) and "error" in data:
+            # Record the reason, not request bodies, CSRF tokens or query strings.
+            self.log_message(
+                "API error %s: %s %s: %s",
+                status, self.command, urlparse(self.path).path,
+                json.dumps(str(data["error"]), ensure_ascii=False),
+            )
         self._send_bytes(json_bytes(data), status, "application/json; charset=utf-8")
 
     def _send_file(self, path: Path, content_type: str | None = None, cache_control: str = "no-cache") -> None:

@@ -1636,6 +1636,14 @@ function startLiveRendererMonitor() {
 }
 
 async function liveWallpaperAction(body, successMessage) {
+  const extension = state?.live_wallpaper?.extension || {};
+  if (extension.needs_relogin && ["apply", "repair", "pause", "resume"].includes(body.action)) {
+    showToast(
+      "A extensão está instalada, mas esta sessão do GNOME ainda não a reconhece. Saia da sessão e entre novamente; depois recarregue o Vesper.",
+      "error", 10000,
+    );
+    return;
+  }
   const flag = $("#lw-dirty");
   const buttons = ["#btn-lw-save", "#btn-lw-restore", "#btn-lw-pause", "#btn-lw-toggle"]
     .map((selector) => $(selector))
