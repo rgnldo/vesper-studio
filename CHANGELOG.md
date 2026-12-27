@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.6
+
+- A versão nova assume automaticamente quando um servidor de versão anterior
+  do Vesper ainda está ativo; antes, a abertura era bloqueada com "Outra
+  versão está ativa" e o navegador não abria.
+- --update agora verifica TLS com o bundle de CAs embutido (certifi), com
+  fallback para os caminhos de Debian e Fedora/Bluefin.
+- O cache de ícones hicolor é atualizado na instalação para o ícone aparecer
+  imediatamente no menu.
+
 ## 0.1.5
 
 - Corrige a rotação de live wallpapers para ignorar arquivos temporários

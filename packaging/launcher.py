@@ -339,7 +339,24 @@ def main() -> int:
                     "Use --stop ou reinicie a sessão antes de abrir."
                 )
         if running and running["version"] != server.VERSION:
-            raise RuntimeError("Outra versão está ativa. Execute --stop antes de atualizar.")
+            # O servidor ativo pertence a uma versão anterior do próprio
+            # Vesper; encerrá-lo é seguro e deixa esta versão assumir em vez
+            # de bloquear a abertura com "Outra versão está ativa".
+            try:
+                stop(state)
+            except RuntimeError:
+                pass
+            for _ in range(50):
+                if not health(state["port"]):
+                    break
+                time.sleep(0.1)
+            for extra in scan_internal_servers():
+                identity = process_identity(extra["pid"])
+                if identity and b"--internal-server" in identity["cmdline"]:
+                    os.kill(extra["pid"], signal.SIGTERM)
+            state_path.unlink(missing_ok=True)
+            state = None
+            running = {}
         if not running:
             prune_stale_runtimes()
             # The server binds port 0 to let the OS allocate an available port.
