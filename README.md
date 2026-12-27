@@ -38,7 +38,9 @@ dados para o servidor não depender da montagem temporária do AppImage.
 
 ## Requisitos e limites
 
-- Linux x86_64; build oficial em Ubuntu 22.04 (glibc 2.35 ou superior).
+- Linux x86_64. O pipeline preparado usa Ubuntu 22.04 (glibc 2.35 ou superior).
+  A prévia 0.1.0 foi compilada localmente com glibc 2.44 e exige essa versão
+  ou superior; não deve ser tratada como build portátil para distribuições antigas.
 - Python e Pillow são empacotados; não é preciso instalar Python para o Vesper.
 - GNOME, navegador, `gsettings`, `dconf`, `glib-compile-schemas`, `gjs`, GTK 4,
   typelibs e GStreamer/codecs são **do host**. Não empacotamos outro Shell ou
