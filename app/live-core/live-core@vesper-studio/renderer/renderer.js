@@ -612,7 +612,13 @@ var HanabiRenderer = GObject.registerClass(
       );
       let fileInfo;
       while (fileInfo = enumerator.next_file(null)) {
-        if (fileInfo.get_content_type()?.startsWith("video/")) {
+        // Ignore downloads temporários deixados por cancelamentos/atualizações.
+        // Eles podem ser selecionados pela ordenação e impedir a rotação
+        // efetiva dos vídeos finais.
+        if (
+          fileInfo.get_content_type()?.startsWith("video/") &&
+          !fileInfo.get_name().includes(".tmp.")
+        ) {
           const file = dir.get_child(fileInfo.get_name());
           const path = file.get_path();
           if (path)

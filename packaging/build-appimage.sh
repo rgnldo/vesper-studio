@@ -76,4 +76,20 @@ zsyncmake -u "https://github.com/rgnldo/vesper-studio/releases/download/v$VERSIO
     -o "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage.zsync" \
     "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage"
 rm -f "$ROOT/Vesper-$VERSION-x86_64.AppImage.zsync"
+# Valida o cabeçalho antes de publicar. Um zsync HTML/redirect ou sem URL
+# absoluta é aceito pelo GitHub como asset, mas o AppManager o reporta como
+# "zsync malformado" apenas durante a atualização.
+ZSYNC="$ROOT/dist/Vesper-$VERSION-x86_64.AppImage.zsync"
+grep -Fqx "zsync: 0.8.0" "$ZSYNC" ||
+    { echo "zsync inválido: cabeçalho ausente" >&2; exit 1; }
+grep -Fqx "URL: https://github.com/rgnldo/vesper-studio/releases/download/v$VERSION/Vesper-$VERSION-x86_64.AppImage" "$ZSYNC" ||
+    { echo "zsync inválido: URL não absoluta ou incorreta" >&2; exit 1; }
+python3 - "$ROOT/dist/Vesper-$VERSION-x86_64.AppImage" "$ZSYNC" <<'PY'
+import pathlib, re, sys
+app, zsync = map(pathlib.Path, sys.argv[1:])
+text = zsync.read_bytes().split(b"\n\n", 1)[0].decode("ascii", "strict")
+match = re.search(r"^Length: (\d+)$", text, re.MULTILINE)
+if not match or int(match.group(1)) != app.stat().st_size:
+    raise SystemExit("zsync inválido: Length não corresponde ao AppImage")
+PY
 (cd dist && sha256sum "Vesper-$VERSION-x86_64.AppImage" > "Vesper-$VERSION-x86_64.AppImage.sha256")

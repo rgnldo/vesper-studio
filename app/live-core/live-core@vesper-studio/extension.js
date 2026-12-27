@@ -2009,11 +2009,18 @@ var HanabiExtension = class extends Extension {
           const [aboutToSuspend] = parameters.deepUnpack();
           if (aboutToSuspend) {
             this.cancelResumeRestart();
+            // Não manter o renderer/GStreamer ativo enquanto a máquina está
+            // suspensa. Isso reduz consumo e evita que o relógio do pipeline
+            // fique inválido durante o sono; a retomada recria o renderer.
+            this.suspendRenderer();
             return;
           }
           // Ao acordar, o compositor ainda reconstrói monitores/atores. Um
           // reinício imediato já resultou em atores de tamanho zero e no
           // wallpaper estático visível; aguarde e reconstrua os fundos depois.
+          // Libera o estado suspenso, mas deixa o reinício passar pela janela
+          // de 1,5 s que aguarda o GNOME reconstruir os monitores.
+          this.rendererSuspended = false;
           this.restartRendererAfterResume();
         }
       );
