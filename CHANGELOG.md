@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11
+
+- Isola os testes do GDM dos utilitários do GNOME para permitir a compilação
+  portátil no pipeline de publicação.
+
 ## 0.1.10
 
 - Botão "Instalar no GDM (pedir senha)" solicita autorização de administrador

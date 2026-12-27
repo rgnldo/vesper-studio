@@ -20,6 +20,8 @@ class GdmPosterTests(unittest.TestCase):
         self.stack.enter_context(patch.object(server, "STATE_DIR", self.work / "state"))
         self.stack.enter_context(patch.object(server, "DRY_RUN", False))
         self.stack.enter_context(patch.object(server, "GDM_DCONF_DIR", self.work / "dconf.d"))
+        self.stack.enter_context(patch.object(
+            server, "build_state", side_effect=lambda: {"gdm": server.gdm_state()}))
         # Nunca aplicar de verdade nos testes.
         self.stack.enter_context(patch.object(server.os, "access", lambda *a, **k: False))
 
