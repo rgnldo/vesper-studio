@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Corrige a verificação TLS nas consultas ao Debian e demais downloads do
+  AppImage usando o repositório de certificados do sistema, sem desativar a
+  validação de certificados.
+
 ## 0.1.7
 
 - Nova seção "Tela de login (GDM)": explica que o GNOME não reproduz vídeo na
