@@ -51,6 +51,11 @@ def main():
                 assert response.status == 200
             assert json.loads(run("--status").stdout)["ok"]
             assert run("--serve").stdout.strip().splitlines()[-1] == url
+        except Exception:
+            log = Path(env["XDG_STATE_HOME"]) / "vesper-studio/server.log"
+            if log.is_file():
+                print(log.read_text()[-8000:], file=sys.stderr)
+            raise
         finally:
             run("--stop", check=False)
         assert run("--status", check=False).returncode == 1
