@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- Corrige a rotação de live wallpapers para ignorar arquivos temporários
+  `.tmp.*` deixados por downloads interrompidos.
+- Suspende o renderer antes de `PrepareForSleep` e o recria após a retomada,
+  reduzindo consumo durante suspensão e evitando relógio GStreamer inválido.
+- Valida o cabeçalho, a URL e o tamanho do `.zsync` durante o build do AppImage.
+
 ## 0.1.4
 
 - Wallpaper ao vivo recupera sozinho ao desligar/religar a tela e ao suspender
