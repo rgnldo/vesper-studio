@@ -42,7 +42,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -1506,6 +1506,149 @@ def build_state() -> dict:
         "wallpaper": wallpaper_state(),
         "library_config": read_library_config(),
         "live_wallpaper": live_wallpaper_state(),
+        "gdm": gdm_state(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tela de login (GDM)
+# ---------------------------------------------------------------------------
+
+GDM_POSTER = HOME / ".local/share/backgrounds/vesper-gdm-poster.jpg"
+GDM_SNIPPET_NAME = "00-vesper-gdm-background"
+GDM_DCONF_DIR = Path("/etc/dconf/db/gdm.d")
+GDM_INSTALLED_SNIPPET = GDM_DCONF_DIR / GDM_SNIPPET_NAME
+
+
+def gdm_state() -> dict:
+    """Estado da personalização da tela de login.
+
+    O GDM roda fora da sessão do usuário (usuário “gdm”) e não carrega
+    extensões: não há como reproduzir vídeo nele. O caminho animado é a
+    tela de bloqueio (show-on-lock-screen do Live Core). Para o GDM em si,
+    o Vesper prepara um quadro estático do vídeo atual + o snippet dconf.
+    """
+    snippet_installed = False
+    try:
+        snippet_installed = GDM_INSTALLED_SNIPPET.is_file()
+    except OSError:
+        pass
+    return {
+        # Fato do sistema, não uma preferência: vídeo no GDM não é suportado.
+        "supports_video": False,
+        "lock_screen_live": "O papel animado na tela de bloqueio é a alternativa animada (Live Core).",
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "poster_path": str(GDM_POSTER),
+        "poster_exists": GDM_POSTER.is_file(),
+        "poster_url": "/api/wallpaper/gdm-poster/image" if GDM_POSTER.is_file() else "",
+        "snippet_path": str(STATE_DIR / "gdm" / GDM_SNIPPET_NAME),
+        "snippet_installed": snippet_installed,
+        "can_apply": os.access(GDM_DCONF_DIR, os.W_OK),
+    }
+
+
+def gdm_apply_commands() -> list[str]:
+    return [
+        f"sudo cp '{STATE_DIR / 'gdm' / GDM_SNIPPET_NAME}' '{GDM_INSTALLED_SNIPPET}'",
+        "sudo dconf update",
+    ]
+
+
+def _gdm_write_snippet(poster_uri: str) -> Path:
+    snippet_dir = STATE_DIR / "gdm"
+    snippet_dir.mkdir(parents=True, exist_ok=True)
+    snippet = snippet_dir / GDM_SNIPPET_NAME
+    content = (
+        "# Gerado pelo Vesper — fundo estático da tela de login (GDM).\n"
+        "# A tela de login não reproduz vídeo; este quadro vem do vídeo atual.\n"
+        "[org/gnome/desktop/background]\n"
+        f"picture-uri='{poster_uri}'\n"
+        f"picture-uri-dark='{poster_uri}'\n"
+        "picture-options='zoom'\n"
+    )
+    temporary = snippet.with_name(f".{snippet.name}.{os.getpid()}.tmp")
+    temporary.write_text(content, encoding="utf-8")
+    os.replace(temporary, snippet)
+    return snippet
+
+
+def gdm_generate_poster(payload: dict) -> dict:
+    """Extrai um quadro (ou copia a imagem) e prepara a aplicação no GDM."""
+    if DRY_RUN:
+        raise AppError("Geração indisponível no modo de teste.", 409)
+    source: Path | None = None
+    is_video = False
+    live_state = live_wallpaper_state()
+    video_path = (live_state.get("current") or {}).get("video_path") or ""
+    if video_path and Path(video_path).is_file():
+        source = Path(video_path)
+        is_video = source.suffix.lower() in VIDEO_EXTS
+    if source is None:
+        current = wallpaper_state().get("current") or {}
+        candidate = Path(current.get("file") or "")
+        if candidate.is_file() and within_root(candidate, HOME):
+            source = candidate
+    if source is None:
+        raise AppError(
+            "Nenhum vídeo ativo ou imagem de fundo para gerar o quadro do GDM.",
+            409,
+        )
+    GDM_POSTER.parent.mkdir(parents=True, exist_ok=True)
+    # O ffmpeg deduz o formato pela extensão: o temporário precisa terminar
+    # em .jpg, senão a extração falha silenciosamente.
+    temporary = GDM_POSTER.with_name(f".{GDM_POSTER.stem}.{os.getpid()}.jpg")
+    try:
+        if is_video:
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                raise AppError("ffmpeg não encontrado para extrair o quadro do vídeo.", 500)
+            command = [
+                ffmpeg, "-v", "error", "-threads", "1",
+                "-ss", "1", "-i", str(source),
+                "-frames:v", "1", "-q:v", "3", "-y", str(temporary),
+            ]
+            res = subprocess.run(command, capture_output=True, timeout=60, check=False)
+            if res.returncode != 0 or not temporary.is_file():
+                # Vídeos curtos podem não ter quadro em 1 s; usa o início.
+                command[command.index("-ss") + 1] = "0"
+                res = subprocess.run(command, capture_output=True, timeout=60, check=False)
+            if res.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 0:
+                raise AppError("Não foi possível extrair um quadro do vídeo.", 500)
+        else:
+            from PIL import Image, ImageOps
+            with Image.open(source) as image:
+                image = ImageOps.exif_transpose(image).convert("RGB")
+                image.save(temporary, "JPEG", quality=90)
+            if not temporary.is_file():
+                raise AppError("Não foi possível processar a imagem.", 500)
+        os.replace(temporary, GDM_POSTER)
+    finally:
+        if temporary.exists():
+            temporary.unlink(missing_ok=True)
+    snippet = _gdm_write_snippet(GDM_POSTER.resolve().as_uri())
+    applied = False
+    if os.access(GDM_DCONF_DIR, os.W_OK):
+        try:
+            shutil.copy2(snippet, GDM_INSTALLED_SNIPPET)
+            subprocess.run(["dconf", "update"], check=False, timeout=20)
+            applied = True
+        except OSError:
+            pass
+    if applied:
+        message = "Quadro do GDM gerado e aplicado."
+    else:
+        message = (
+            "Quadro do GDM gerado. A tela de login exige privilégio de "
+            "administrador: copie o snippet e execute dconf update."
+        )
+    return {
+        "ok": True,
+        "message": message,
+        "source": str(source),
+        "is_video": is_video,
+        "applied": applied,
+        "commands": [] if applied else gdm_apply_commands(),
+        "state": build_state(),
     }
 
 
@@ -2899,6 +3042,12 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "no-cache",
                 )
                 return
+            if route == "/api/wallpaper/gdm-poster/image":
+                if GDM_POSTER.is_file():
+                    self._send_file(GDM_POSTER, "image/jpeg", "no-cache")
+                else:
+                    self._send_json({"ok": False, "error": "Quadro do GDM ainda não foi gerado."}, 404)
+                return
             if route == "/api/image":
                 resolved = safe_image_file(self._query_path())
                 if resolved is None:
@@ -2986,6 +3135,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 elif route == "/api/wallpaper/browse-folders":
                     raw = payload.get("path", "")
                     result = browse_home_dirs(raw)
+                elif route == "/api/wallpaper/gdm-poster":
+                    result = gdm_generate_poster(payload)
                 elif route == "/api/wallpaper/import-folder":
                     result = import_wallpaper_folder(payload)
                 elif route == "/api/live-wallpaper":

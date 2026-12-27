@@ -1724,6 +1724,66 @@ function updateStaticToggle() {
   button.className = active ? "btn ghost" : "btn primary";
 }
 
+function renderGdm() {
+  const gdm = state.gdm || {};
+  const status = $("#gdm-status");
+  const poster = $("#gdm-poster");
+  const placeholderText = $("#gdm-poster-placeholder-text");
+  const note = $("#gdm-note");
+  const sourceLabel = $("#gdm-source-label");
+  if (!status) return;
+  status.textContent = gdm.snippet_installed
+    ? "Quadro aplicado"
+    : gdm.poster_exists
+      ? "Quadro pronto"
+      : "Sem quadro";
+  poster.hidden = !gdm.poster_exists;
+  poster.src = gdm.poster_exists ? gdm.poster_url : "";
+  if (placeholderText) {
+    placeholderText.textContent = gdm.poster_exists
+      ? "Quadro gerado"
+      : "Nenhum quadro gerado";
+  }
+  const lw = (state.live_wallpaper || {}).current || {};
+  if (sourceLabel) {
+    sourceLabel.textContent = lw.video_name
+      ? `Fonte: o vídeo atual (${lw.video_name}) será reduzido a um quadro estático.`
+      : "Fonte: o vídeo ativo ou a imagem de fundo atual.";
+  }
+  if (note) {
+    note.textContent = gdm.can_apply
+      ? "Este sistema permite a aplicação direta; o Vesper copia o snippet e atualiza o dconf."
+      : "Aplicar na tela de login exige administrador — os comandos aparecem após gerar o quadro.";
+  }
+}
+
+async function generateGdmPoster() {
+  const button = $("#btn-gdm-generate");
+  const wrap = $("#gdm-commands-wrap");
+  const commands = $("#gdm-commands");
+  const note = $("#gdm-note");
+  if (!button) return;
+  button.disabled = true;
+  button.textContent = "Gerando…";
+  try {
+    const result = await api("/api/wallpaper/gdm-poster", { method: "POST", body: {} });
+    state = result.state;
+    renderGdm();
+    if (result.commands?.length) {
+      if (wrap) wrap.hidden = false;
+      if (commands) commands.textContent = result.commands.join("\n");
+    } else if (wrap) {
+      wrap.hidden = true;
+    }
+    if (note && result.message) note.textContent = result.message;
+  } catch (error) {
+    if (note) note.textContent = error?.message || "Falha ao gerar o quadro do GDM.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Gerar quadro do GDM";
+  }
+}
+
 function renderAll() {
   if (!state) return;
   renderThemes();
@@ -1731,6 +1791,7 @@ function renderAll() {
   renderWallpaperHero();
   renderRotation();
   renderLiveWallpaper();
+  renderGdm();
   renderLibraryControls();
   renderLibrary();
   renderLiveLibrary();
@@ -1892,6 +1953,7 @@ function bindEvents() {
     if (!state?.live_wallpaper?.active) return;
     liveWallpaperAction({ action: state.live_wallpaper.paused ? "resume" : "pause" });
   });
+  $("#btn-gdm-generate").addEventListener("click", generateGdmPoster);
   $("#btn-lw-save").addEventListener("click", () => {
     liveWallpaperAction(readLiveSettings());
   });

@@ -1764,3 +1764,39 @@ input[type="number"] {
     scroll-behavior: auto !important;
   }
 }
+
+/* --------------------------------------------------------------- GDM card */
+.gdm-card .gdm-body {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 14px;
+}
+.gdm-preview {
+  min-height: 190px;
+  max-height: 260px;
+}
+.gdm-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: center;
+}
+.gdm-commands {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.35);
+  color: #dfe9fb;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+@media (max-width: 900px) {
+  .gdm-card .gdm-body {
+    grid-template-columns: 1fr;
+  }
+}

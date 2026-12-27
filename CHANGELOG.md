@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.7
+
+- Nova seção "Tela de login (GDM)": explica que o GNOME não reproduz vídeo na
+  tela de login (sessão separada, sem extensões) e aponta a tela de bloqueio
+  como alternativa animada.
+- "Gerar quadro do GDM" extrai um quadro do vídeo atual do papel de parede
+  vivo (ou copia a imagem de fundo) em resolução plena e escreve o snippet
+  dconf pronto para /etc/dconf/db/gdm.d, com os comandos sudo exibidos na
+  interface (o Vesper não tem acesso de administrador).
+
 ## 0.1.6
 
 - A versão nova assume automaticamente quando um servidor de versão anterior

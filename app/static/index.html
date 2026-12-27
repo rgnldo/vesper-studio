@@ -319,6 +319,37 @@
           <p class="hint" id="lw-note">—</p>
         </article>
 
+        <article class="card gdm-card" id="gdm-card">
+          <div class="card-head">
+            <div>
+              <h3>Tela de login (GDM)</h3>
+              <p>A tela de login roda fora da sua sessão, sem extensões — <strong>o GNOME não reproduz vídeo nela</strong>. O caminho animado é ativar “Mostrar na tela de bloqueio” no papel de parede vivo acima. Para o GDM em si, gere um quadro estático do vídeo atual e aplique com o snippet dconf preparado.</p>
+            </div>
+            <span class="pill" id="gdm-status">—</span>
+          </div>
+
+          <div class="gdm-body">
+            <div class="hero-media gdm-preview" id="gdm-preview-media">
+              <img id="gdm-poster" alt="Quadro preparado para o GDM" hidden>
+              <div class="hero-placeholder" id="gdm-poster-placeholder">
+                <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5Zm0-8a3 3 0 1 0 3 3 3 3 0 0 0-3-3Z"/></svg>
+                <span id="gdm-poster-placeholder-text">Nenhum quadro gerado</span>
+              </div>
+            </div>
+            <div class="gdm-controls">
+              <p class="hint" id="gdm-source-label">—</p>
+              <div class="action-buttons">
+                <button type="button" class="btn primary" id="btn-gdm-generate" title="Extrair um quadro do vídeo atual (ou copiar a imagem de fundo) e preparar o snippet do GDM">Gerar quadro do GDM</button>
+              </div>
+              <div id="gdm-commands-wrap" hidden>
+                <p class="hint">O Vesper não tem acesso de administrador; execute para aplicar na tela de login:</p>
+                <pre class="gdm-commands" id="gdm-commands"></pre>
+              </div>
+              <p class="hint" id="gdm-note">—</p>
+            </div>
+          </div>
+        </article>
+
 <article class="card library-card" id="live-library-card">
           <div class="library-config-controls">
             <label class="field field-inline">
