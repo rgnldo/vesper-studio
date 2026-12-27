@@ -16,6 +16,7 @@ import json
 import mimetypes
 import os
 import re
+import shlex
 import secrets
 import shlex
 import shutil
@@ -42,7 +43,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -1515,6 +1516,7 @@ def build_state() -> dict:
 # ---------------------------------------------------------------------------
 
 GDM_POSTER = HOME / ".local/share/backgrounds/vesper-gdm-poster.jpg"
+GDM_SYSTEM_POSTER = Path("/usr/local/share/backgrounds/vesper-gdm-poster.jpg")
 GDM_SNIPPET_NAME = "00-vesper-gdm-background"
 GDM_DCONF_DIR = Path("/etc/dconf/db/gdm.d")
 GDM_INSTALLED_SNIPPET = GDM_DCONF_DIR / GDM_SNIPPET_NAME
@@ -1530,7 +1532,11 @@ def gdm_state() -> dict:
     """
     snippet_installed = False
     try:
-        snippet_installed = GDM_INSTALLED_SNIPPET.is_file()
+        snippet_installed = (
+            GDM_SYSTEM_POSTER.is_file()
+            and GDM_INSTALLED_SNIPPET.is_file()
+            and GDM_SYSTEM_POSTER.as_uri() in GDM_INSTALLED_SNIPPET.read_text(encoding="utf-8")
+        )
     except OSError:
         pass
     return {
@@ -1541,15 +1547,17 @@ def gdm_state() -> dict:
         "poster_path": str(GDM_POSTER),
         "poster_exists": GDM_POSTER.is_file(),
         "poster_url": "/api/wallpaper/gdm-poster/image" if GDM_POSTER.is_file() else "",
+        "system_poster_path": str(GDM_SYSTEM_POSTER),
         "snippet_path": str(STATE_DIR / "gdm" / GDM_SNIPPET_NAME),
         "snippet_installed": snippet_installed,
-        "can_apply": os.access(GDM_DCONF_DIR, os.W_OK),
+        "requires_admin": True,
     }
 
 
 def gdm_apply_commands() -> list[str]:
     return [
-        f"sudo cp '{STATE_DIR / 'gdm' / GDM_SNIPPET_NAME}' '{GDM_INSTALLED_SNIPPET}'",
+        f"sudo install -D -m 644 {shlex.quote(str(GDM_POSTER))} {shlex.quote(str(GDM_SYSTEM_POSTER))}",
+        f"sudo install -D -m 644 {shlex.quote(str(STATE_DIR / 'gdm' / GDM_SNIPPET_NAME))} {shlex.quote(str(GDM_INSTALLED_SNIPPET))}",
         "sudo dconf update",
     ]
 
@@ -1560,7 +1568,7 @@ def _gdm_write_snippet(poster_uri: str) -> Path:
     snippet = snippet_dir / GDM_SNIPPET_NAME
     content = (
         "# Gerado pelo Vesper — fundo estático da tela de login (GDM).\n"
-        "# A tela de login não reproduz vídeo; este quadro vem do vídeo atual.\n"
+        "# A tela de login não reproduz vídeo; esta imagem é estática.\n"
         "[org/gnome/desktop/background]\n"
         f"picture-uri='{poster_uri}'\n"
         f"picture-uri-dark='{poster_uri}'\n"
@@ -1573,20 +1581,32 @@ def _gdm_write_snippet(poster_uri: str) -> Path:
 
 
 def gdm_generate_poster(payload: dict) -> dict:
-    """Extrai um quadro (ou copia a imagem) e prepara a aplicação no GDM."""
+    """Extrai um quadro ou converte uma imagem selecionada da biblioteca."""
     if DRY_RUN:
         raise AppError("Geração indisponível no modo de teste.", 409)
     source: Path | None = None
     is_video = False
-    live_state = live_wallpaper_state()
-    video_path = (live_state.get("current") or {}).get("video_path") or ""
-    if video_path and Path(video_path).is_file():
-        source = Path(video_path)
-        is_video = source.suffix.lower() in VIDEO_EXTS
-    if source is None:
+    mode = payload.get("source", "auto")
+    if mode not in ("auto", "video", "wallpaper", "library"):
+        raise AppError("Fonte do GDM inválida.", 400)
+    if mode == "library":
+        selected = payload.get("path")
+        if not isinstance(selected, str):
+            raise AppError("Selecione uma imagem da biblioteca.", 400)
+        allowed = {item["path"] for item in scan_library()["items"]}
+        if selected not in allowed:
+            raise AppError("Imagem fora da biblioteca configurada.", 400)
+        source = Path(selected)
+    if mode in ("auto", "video"):
+        video_path = (live_wallpaper_state().get("current") or {}).get("video_path") or ""
+        candidate = Path(video_path) if video_path else None
+        if candidate and candidate.is_file() and candidate.suffix.lower() in VIDEO_EXTS and within_root(candidate, HOME):
+            source, is_video = candidate, True
+    if source is None and mode in ("auto", "wallpaper"):
         current = wallpaper_state().get("current") or {}
-        candidate = Path(current.get("file") or "")
-        if candidate.is_file() and within_root(candidate, HOME):
+        preview = current.get("preview_path")
+        candidate = Path(preview) if preview else None
+        if candidate and candidate.is_file() and candidate.suffix.lower() in IMAGE_EXTS and within_root(candidate, HOME):
             source = candidate
     if source is None:
         raise AppError(
@@ -1625,29 +1645,17 @@ def gdm_generate_poster(payload: dict) -> dict:
     finally:
         if temporary.exists():
             temporary.unlink(missing_ok=True)
-    snippet = _gdm_write_snippet(GDM_POSTER.resolve().as_uri())
-    applied = False
-    if os.access(GDM_DCONF_DIR, os.W_OK):
-        try:
-            shutil.copy2(snippet, GDM_INSTALLED_SNIPPET)
-            subprocess.run(["dconf", "update"], check=False, timeout=20)
-            applied = True
-        except OSError:
-            pass
-    if applied:
-        message = "Quadro do GDM gerado e aplicado."
-    else:
-        message = (
-            "Quadro do GDM gerado. A tela de login exige privilégio de "
-            "administrador: copie o snippet e execute dconf update."
-        )
+    _gdm_write_snippet(GDM_SYSTEM_POSTER.as_uri())
     return {
         "ok": True,
-        "message": message,
+        "message": (
+            "Imagem preparada. Para disponibilizá-la ao GDM, execute os comandos "
+            "como administrador. Alguns temas do greeter ignoram o snippet."
+        ),
         "source": str(source),
         "is_video": is_video,
-        "applied": applied,
-        "commands": [] if applied else gdm_apply_commands(),
+        "applied": False,
+        "commands": gdm_apply_commands(),
         "state": build_state(),
     }
 

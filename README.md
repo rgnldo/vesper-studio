@@ -24,6 +24,17 @@ chmod +x Vesper-0.1.0-x86_64.AppImage
 A interface abre no navegador padrão; o servidor escuta somente em loopback
 e protege alterações com validação de origem e token CSRF.
 
+### Tela de login (GDM)
+
+O Vesper prepara uma imagem estática do wallpaper atual, de uma imagem da
+biblioteca ou de um quadro do vídeo ativo. A tela de login não reproduz vídeo.
+Para instalar a imagem e o snippet dconf, execute manualmente os comandos
+`sudo` exibidos na interface; o aplicativo não solicita root. A imagem é
+instalada em `/usr/local/share/backgrounds` para ficar acessível ao usuário
+`gdm` (não dentro de `~`). Dependendo do tema e da versão do GNOME, o greeter
+pode ignorar as configurações de fundo do dconf. Não reinicie o GDM durante
+uma sessão ativa sem salvar seu trabalho.
+
 ```bash
 ./Vesper-0.1.0-x86_64.AppImage --version
 ./Vesper-0.1.0-x86_64.AppImage --serve   # imprime a URL sem abrir o navegador

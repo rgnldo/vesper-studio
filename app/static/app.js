@@ -1731,12 +1731,23 @@ function renderGdm() {
   const placeholderText = $("#gdm-poster-placeholder-text");
   const note = $("#gdm-note");
   const sourceLabel = $("#gdm-source-label");
+  const librarySelect = $("#gdm-library");
+  const chosen = librarySelect.value;
+  librarySelect.replaceChildren();
+  for (const item of state.wallpaper?.library || []) {
+    const option = document.createElement("option");
+    option.value = item.path;
+    option.textContent = `${item.name} — ${item.folder}`;
+    librarySelect.append(option);
+  }
+  if ([...librarySelect.options].some(option => option.value === chosen)) librarySelect.value = chosen;
+  $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
   if (!status) return;
   status.textContent = gdm.snippet_installed
-    ? "Quadro aplicado"
+    ? "Snippet instalado"
     : gdm.poster_exists
-      ? "Quadro pronto"
-      : "Sem quadro";
+      ? "Imagem pronta"
+      : "Sem imagem";
   poster.hidden = !gdm.poster_exists;
   poster.src = gdm.poster_exists ? gdm.poster_url : "";
   if (placeholderText) {
@@ -1747,13 +1758,11 @@ function renderGdm() {
   const lw = (state.live_wallpaper || {}).current || {};
   if (sourceLabel) {
     sourceLabel.textContent = lw.video_name
-      ? `Fonte: o vídeo atual (${lw.video_name}) será reduzido a um quadro estático.`
-      : "Fonte: o vídeo ativo ou a imagem de fundo atual.";
+      ? `Vídeo atual: ${lw.video_name}. Somente um quadro estático será usado.`
+      : "Escolha a fonte acima; o GDM receberá uma imagem estática.";
   }
   if (note) {
-    note.textContent = gdm.can_apply
-      ? "Este sistema permite a aplicação direta; o Vesper copia o snippet e atualiza o dconf."
-      : "Aplicar na tela de login exige administrador — os comandos aparecem após gerar o quadro.";
+    note.textContent = "Instalar no GDM exige administrador; o Vesper não executa sudo. Os comandos aparecem após preparar a imagem.";
   }
 }
 
@@ -1766,7 +1775,10 @@ async function generateGdmPoster() {
   button.disabled = true;
   button.textContent = "Gerando…";
   try {
-    const result = await api("/api/wallpaper/gdm-poster", { method: "POST", body: {} });
+    const source = $("#gdm-source").value;
+    const result = await api("/api/wallpaper/gdm-poster", {
+      method: "POST", body: { source, path: source === "library" ? $("#gdm-library").value : undefined },
+    });
     state = result.state;
     renderGdm();
     if (result.commands?.length) {
@@ -1780,7 +1792,7 @@ async function generateGdmPoster() {
     if (note) note.textContent = error?.message || "Falha ao gerar o quadro do GDM.";
   } finally {
     button.disabled = false;
-    button.textContent = "Gerar quadro do GDM";
+    button.textContent = "Preparar imagem do GDM";
   }
 }
 
@@ -1954,6 +1966,9 @@ function bindEvents() {
     liveWallpaperAction({ action: state.live_wallpaper.paused ? "resume" : "pause" });
   });
   $("#btn-gdm-generate").addEventListener("click", generateGdmPoster);
+  $("#gdm-source").addEventListener("change", () => {
+    $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
+  });
   $("#btn-lw-save").addEventListener("click", () => {
     liveWallpaperAction(readLiveSettings());
   });

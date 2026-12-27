@@ -23,13 +23,13 @@ class GdmPosterTests(unittest.TestCase):
         self.stack.enter_context(patch.object(server.os, "access", lambda *a, **k: False))
 
     def test_snippet_content_points_to_poster(self):
-        uri = (self.work / "poster.jpg").as_uri()
+        uri = server.GDM_SYSTEM_POSTER.as_uri()
         snippet = server._gdm_write_snippet(uri)
         text = snippet.read_text(encoding="utf-8")
         self.assertEqual(
             text,
             "# Gerado pelo Vesper — fundo estático da tela de login (GDM).\n"
-            "# A tela de login não reproduz vídeo; este quadro vem do vídeo atual.\n"
+            "# A tela de login não reproduz vídeo; esta imagem é estática.\n"
             "[org/gnome/desktop/background]\n"
             f"picture-uri='{uri}'\n"
             f"picture-uri-dark='{uri}'\n"
@@ -45,7 +45,7 @@ class GdmPosterTests(unittest.TestCase):
             lambda: {"current": {"video_path": ""}}))
         self.stack.enter_context(patch.object(
             server, "wallpaper_state",
-            lambda: {"current": {"file": str(source)}}))
+            lambda: {"current": {"preview_path": str(source)}}))
         # A fonte do teste vive fora de HOME; o guardião de caminho é
         # testado pelo próprio servidor em produção.
         self.stack.enter_context(patch.object(
@@ -55,8 +55,24 @@ class GdmPosterTests(unittest.TestCase):
         self.assertFalse(result["applied"])
         self.assertTrue(Path(result["state"]["gdm"]["poster_path"]).is_file())
         self.assertEqual(result["commands"], server.gdm_apply_commands())
-        self.assertEqual(len(result["commands"]), 2)
-        self.assertIn("dconf update", result["commands"][1])
+        self.assertEqual(len(result["commands"]), 3)
+        self.assertIn("install -D -m 644", result["commands"][0])
+        self.assertIn("dconf update", result["commands"][2])
+        self.assertIn(server.GDM_SYSTEM_POSTER.as_uri(),
+                      (self.work / "state/gdm" / server.GDM_SNIPPET_NAME).read_text())
+
+    def test_library_selection_and_unlisted_file_rejected(self):
+        from PIL import Image
+        image = self.work / "library.png"
+        Image.new("RGB", (10, 10), "blue").save(image)
+        self.stack.enter_context(patch.object(
+            server, "scan_library", lambda: {"items": [{"path": str(image)}], "folders": []}))
+        result = server.gdm_generate_poster({"source": "library", "path": str(image)})
+        self.assertEqual(result["source"], str(image))
+        with self.assertRaises(server.AppError):
+            server.gdm_generate_poster({"source": "library", "path": str(self.work / "other.png")})
+        with self.assertRaises(server.AppError):
+            server.gdm_generate_poster({"source": "unknown"})
 
     def test_generate_without_source_raises(self):
         self.stack.enter_context(patch.object(
@@ -66,11 +82,21 @@ class GdmPosterTests(unittest.TestCase):
         with self.assertRaises(server.AppError):
             server.gdm_generate_poster({})
 
+    def test_explicit_video_does_not_fall_back_to_wallpaper(self):
+        image = self.work / "wallpaper.png"
+        from PIL import Image
+        Image.new("RGB", (8, 8)).save(image)
+        self.stack.enter_context(patch.object(server, "live_wallpaper_state", lambda: {"current": {}}))
+        self.stack.enter_context(patch.object(
+            server, "wallpaper_state", lambda: {"current": {"preview_path": str(image)}}))
+        with self.assertRaises(server.AppError):
+            server.gdm_generate_poster({"source": "video"})
+
     def test_gdm_state_reports_no_video_support(self):
         state = server.gdm_state()
         self.assertFalse(state["supports_video"])
         self.assertIn("poster_path", state)
-        self.assertFalse(state["can_apply"])
+        self.assertTrue(state["requires_admin"])
 
 
 if __name__ == "__main__":

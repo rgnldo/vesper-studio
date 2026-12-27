@@ -323,7 +323,7 @@
           <div class="card-head">
             <div>
               <h3>Tela de login (GDM)</h3>
-              <p>A tela de login roda fora da sua sessão, sem extensões — <strong>o GNOME não reproduz vídeo nela</strong>. O caminho animado é ativar “Mostrar na tela de bloqueio” no papel de parede vivo acima. Para o GDM em si, gere um quadro estático do vídeo atual e aplique com o snippet dconf preparado.</p>
+              <p>Escolha uma imagem ou extraia um quadro do vídeo atual. <strong>O GDM não reproduz vídeo</strong>; para animação, use “Mostrar na tela de bloqueio” acima. A aparência do login depende do tema e da versão do GNOME: o snippet dconf pode não alterar o fundo do greeter.</p>
             </div>
             <span class="pill" id="gdm-status">—</span>
           </div>
@@ -337,12 +337,25 @@
               </div>
             </div>
             <div class="gdm-controls">
+              <label class="field field-inline">
+                <span>Fonte da imagem</span>
+                <select id="gdm-source">
+                  <option value="auto">Vídeo atual ou wallpaper atual</option>
+                  <option value="video">Quadro do vídeo atual</option>
+                  <option value="wallpaper">Wallpaper atual</option>
+                  <option value="library">Imagem da biblioteca</option>
+                </select>
+              </label>
+              <label class="field field-inline" id="gdm-library-wrap" hidden>
+                <span>Imagem da biblioteca</span>
+                <select id="gdm-library"></select>
+              </label>
               <p class="hint" id="gdm-source-label">—</p>
               <div class="action-buttons">
-                <button type="button" class="btn primary" id="btn-gdm-generate" title="Extrair um quadro do vídeo atual (ou copiar a imagem de fundo) e preparar o snippet do GDM">Gerar quadro do GDM</button>
+                 <button type="button" class="btn primary" id="btn-gdm-generate">Preparar imagem do GDM</button>
               </div>
               <div id="gdm-commands-wrap" hidden>
-                <p class="hint">O Vesper não tem acesso de administrador; execute para aplicar na tela de login:</p>
+                <p class="hint">Para disponibilizar a imagem ao usuário gdm e atualizar o dconf, execute:</p>
                 <pre class="gdm-commands" id="gdm-commands"></pre>
               </div>
               <p class="hint" id="gdm-note">—</p>

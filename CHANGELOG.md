@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9
+
+- A tela de login permite preparar uma imagem da biblioteca, o wallpaper atual
+  ou um quadro estático do vídeo ativo. A imagem destinada ao GDM fica em
+  `/usr/local/share/backgrounds`, legível fora da sessão do usuário.
+- A instalação no GDM exige comandos explícitos com `sudo`; o Vesper não eleva
+  privilégios. O snippet dconf é uma tentativa compatível com alguns sistemas,
+  não uma garantia de que o tema do greeter exibirá a imagem.
+
 ## 0.1.8
 
 - Corrige a verificação TLS nas consultas ao Debian e demais downloads do
