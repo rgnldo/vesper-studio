@@ -1885,6 +1885,11 @@ var logger7 = new Logger("extension");
 var RENDERER_RELOAD_DELAY_MS = 100;
 var RENDERER_RELOAD_DELAY_ON_ERROR_MS = 1e3;
 var MONITORS_CHANGED_DEBOUNCE_MS = 500;
+// O compositor ainda está reconfigurando monitores e atores de fundo ao
+// acordar da suspensão; reiniciar o renderer imediatamente deixou atores com
+// tamanho zero (cogl "width > 0" falhou) e o wallpaper estático apareceu.
+var RESUME_RESTART_DELAY_MS = 1500;
+var RESUME_RELOAD_BACKGROUNDS_DELAY_MS = 800;
 var HanabiExtension = class extends Extension {
   isEnabled = false;
   // Settings and sub-components, created in enable() and torn down in disable().
@@ -1903,6 +1908,8 @@ var HanabiExtension = class extends Extension {
   signalConnections = [];
   monitorsChangedTimeoutId = 0;
   sleepSignalId = 0;
+  resumeTimeoutId = 0;
+  resumeReloadTimeoutId = 0;
   getPlaybackState() {
     return this.playbackState;
   }
@@ -1999,10 +2006,14 @@ var HanabiExtension = class extends Extension {
         Gio9.DBusSignalFlags.NONE,
         (_connection, _sender, _objectPath, _interfaceName, _signalName, parameters) => {
           const [aboutToSuspend] = parameters.deepUnpack();
-          if (aboutToSuspend)
+          if (aboutToSuspend) {
+            this.cancelResumeRestart();
             return;
-          logger7.debug("Resume detectado; reiniciando o renderer");
-          this.restartRenderer();
+          }
+          // Ao acordar, o compositor ainda reconstrói monitores/atores. Um
+          // reinício imediato já resultou em atores de tamanho zero e no
+          // wallpaper estático visível; aguarde e reconstrua os fundos depois.
+          this.restartRendererAfterResume();
         }
       );
     } catch (e) {
@@ -2040,6 +2051,46 @@ var HanabiExtension = class extends Extension {
     this.rendererSuspended = false;
     if (this.isEnabled)
       this.restartRenderer();
+  }
+  cancelResumeRestart() {
+    if (this.resumeTimeoutId) {
+      GLib8.source_remove(this.resumeTimeoutId);
+      this.resumeTimeoutId = 0;
+    }
+    if (this.resumeReloadTimeoutId) {
+      GLib8.source_remove(this.resumeReloadTimeoutId);
+      this.resumeReloadTimeoutId = 0;
+    }
+  }
+  restartRendererAfterResume() {
+    if (!this.isEnabled || this.rendererSuspended || !this.settings)
+      return;
+    if (this.resumeTimeoutId)
+      GLib8.source_remove(this.resumeTimeoutId);
+    this.resumeTimeoutId = GLib8.timeout_add(
+      GLib8.PRIORITY_DEFAULT,
+      RESUME_RESTART_DELAY_MS,
+      () => {
+        this.resumeTimeoutId = 0;
+        if (!this.isEnabled || this.rendererSuspended || !this.settings)
+          return false;
+        logger7.debug("Resume detectado; reiniciando o renderer");
+        this.restartRenderer();
+        if (this.resumeReloadTimeoutId)
+          GLib8.source_remove(this.resumeReloadTimeoutId);
+        this.resumeReloadTimeoutId = GLib8.timeout_add(
+          GLib8.PRIORITY_DEFAULT,
+          RESUME_RELOAD_BACKGROUNDS_DELAY_MS,
+          () => {
+            this.resumeReloadTimeoutId = 0;
+            if (this.isEnabled && !this.rendererSuspended)
+              this.shellOverride?.reloadBackgrounds();
+            return false;
+          }
+        );
+        return false;
+      }
+    );
   }
   restartRenderer() {
     // Encerra qualquer instância antiga (inclusive órfãs que segurariam o
@@ -2116,6 +2167,7 @@ var HanabiExtension = class extends Extension {
     logger7.debug("Disabling");
     this.killCurrentProcess();
     this.rendererSuspended = false;
+    this.cancelResumeRestart();
     if (this.sleepSignalId) {
       try {
         Gio9.DBus.system.signal_unsubscribe(this.sleepSignalId);

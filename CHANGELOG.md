@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3
+
+- Wallpaper ao vivo volta após suspender/resumir: o reinício do renderer agora
+  é adiado e os atores de fundo são reconstruídos, corrigindo a falha em que o
+  wallpaper estático permanecia visível (atores com tamanho zero após a
+  suspensão). Antes, só um novo login resolvia.
+- `--stop` só encerra o servidor quando o PID registrado ainda corresponde ao
+  dono, horário de início e comando; reinício de PID não encerra processo alheio.
+- Diretório de estado reforçado para 0700 mesmo se preexistente.
+- Runtimes extraídos de versões antigas (~43 MB cada) são removidos ao iniciar
+  uma nova sessão, desde que nenhum processo vivo os utilize.
+
 ## 0.1.2
 
 - Salvar a pasta de vídeos não revalida nem sobrescreve a biblioteca de imagens.

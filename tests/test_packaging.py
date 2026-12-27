@@ -29,14 +29,24 @@ class PackagingTests(unittest.TestCase):
             for data in ("oops", "[]", '{"port":22}', '{"port":"8765"}'):
                 path.write_text(data)
                 self.assertEqual(launcher.read_state(path), {})
-            path.write_text('{"port":8765,"pid":42}')
+            path.write_text('{"port":8765,"pid":42,"start":"12345"}')
             self.assertEqual(launcher.read_state(path)["port"], 8765)
+            path.write_text('{"port":8765,"pid":42,"start":"not-a-number"}')
+            self.assertEqual(launcher.read_state(path), {})
+            path.write_text('{"port":8765,"pid":42}')
+            self.assertEqual(launcher.read_state(path), {})
 
     def test_stop_does_not_signal_invalid_pid(self):
         with patch.object(launcher.os, "kill") as kill:
             for pid in (0, 1, -1, "2", None):
                 with self.assertRaises(RuntimeError):
-                    launcher.stop({"pid": pid})
+                    launcher.stop({"pid": pid, "start": "0"})
+            kill.assert_not_called()
+
+    def test_stop_does_not_signal_reused_or_foreign_identity(self):
+        with patch.object(launcher.os, "kill") as kill:
+            with self.assertRaises(RuntimeError):
+                launcher.stop({"pid": launcher.os.getpid(), "start": "1"})
             kill.assert_not_called()
 
     def test_resource_paths_exist(self):
