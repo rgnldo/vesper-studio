@@ -8,7 +8,7 @@ VERSION="$("$PYTHON" -c 'import ast; t=ast.parse(open("app/server.py").read()); 
 mkdir -p build dist
 "$PYTHON" -m PyInstaller --noconfirm --clean --onedir \
     --name vesper-studio --paths app --hidden-import server --hidden-import tweaks \
-    --hidden-import PIL.Image --hidden-import PIL.ImageOps \
+    --hidden-import PIL.Image --hidden-import PIL.ImageOps --hidden-import certifi \
     --add-data "$ROOT/app/static:static" --add-data "$ROOT/app/live-core:live-core" \
     --distpath build/frozen --workpath build/pyinstaller --specpath build \
     packaging/launcher.py
@@ -23,7 +23,7 @@ mkdir -p "$APPDIR/usr/vesper/licenses"
 "$PYTHON" - "$APPDIR/usr/vesper/licenses" <<'PY'
 import importlib.metadata, pathlib, shutil, sys, sysconfig
 destination = pathlib.Path(sys.argv[1])
-for name in ("pillow", "pyinstaller"):
+for name in ("pillow", "pyinstaller", "certifi"):
     package = importlib.metadata.distribution(name)
     for entry in package.files or []:
         if ".dist-info/" in str(entry):

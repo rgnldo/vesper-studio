@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import time
@@ -195,7 +196,7 @@ def fetch_release(repo: str) -> dict:
         f"https://github.com/{repo}/releases/latest",
         headers={"User-Agent": "vesper-studio-launcher"},
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=15, context=ssl_context()) as response:
         final = response.geturl()
     tag = final.rstrip("/").rsplit("/", 1)[-1]
     if not re.fullmatch(r"[A-Za-z0-9._-]+", tag):
@@ -203,9 +204,29 @@ def fetch_release(repo: str) -> dict:
     return {"tag_name": tag, "assets": []}
 
 
+def ssl_context() -> "ssl.SSLContext":
+    """Contexto TLS com CAs confiáveis independentes do OPENSSLDIR do build.
+
+    O PyInstaller empacota o OpenSSL do ambiente de build, cujo OPENSSLDIR pode
+    não existir na máquina do usuário (Debian usa /usr/lib/ssl; Fedora/Bluefin
+    usa /etc/pki/tls). Sem isso, --update falha com CERTIFICATE_VERIFY_FAILED.
+    Prefere o bundle do certifi; usa o caminho do OpenSSL como última opção.
+    """
+    context = ssl.create_default_context()
+    try:
+        import certifi
+        context.load_verify_locations(cafile=certifi.where())
+    except Exception:
+        for cafile in ("/etc/pki/tls/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+            if Path(cafile).is_file():
+                context.load_verify_locations(cafile=cafile)
+                break
+    return context
+
+
 def download(url: str, destination: Path) -> None:
     request = urllib.request.Request(url, headers={"User-Agent": "vesper-studio-launcher"})
-    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as file:
+    with urllib.request.urlopen(request, timeout=60, context=ssl_context()) as response, destination.open("wb") as file:
         shutil.copyfileobj(response, file)
 
 
