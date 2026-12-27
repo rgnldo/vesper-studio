@@ -233,9 +233,20 @@ def update_from_github(install_path: Path, current_version: str, repo: str) -> s
         expected = parse_checksum(checksum_file.read_text(), name)
         digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
         if not expected or digest != expected:
-            raise RuntimeError("Checksum SHA-256 não confere; atualização descartada.")
+            actual = digest[:12] if digest else "n/a"
+            announced = expected[:12] if expected else "nenhum checksum válido no arquivo"
+            raise RuntimeError(
+                "Checksum SHA-256 não confere; atualização descartada "
+                f"(anunciado {announced}, obtido {actual})."
+            )
         os.chmod(temporary, 0o755)
-        os.replace(temporary, install_path)
+        try:
+            os.replace(temporary, install_path)
+        except OSError as error:
+            raise RuntimeError(
+                f"Não foi possível substituir {install_path.name}: {error.strerror}. "
+                "Feche o Vesper (vesper-studio --stop) e tente novamente."
+            ) from error
     finally:
         temporary.unlink(missing_ok=True)
         checksum_file.unlink(missing_ok=True)

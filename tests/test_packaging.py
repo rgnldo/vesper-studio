@@ -1,5 +1,7 @@
 import importlib.util
+import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -90,6 +92,31 @@ class PackagingTests(unittest.TestCase):
             with patch.dict(launcher.os.environ, {"APPIMAGE": "/caminho/inexistente"}):
                 with self.assertRaisesRegex(RuntimeError, "AppImage"):
                     launcher.update_from_github(fake, "0.1.2", "rgnldo/vesper-studio")
+
+    def test_update_replaces_file_and_verifies_checksum(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "Vesper"
+            fake.write_bytes(b"old")
+            payload = b"new-appimage-bytes"
+            digest = hashlib.sha256(payload).hexdigest()
+            release = {
+                "tag_name": "v0.1.5", "assets": [
+                    {"name": "Vesper-0.1.5-x86_64.AppImage", "browser_download_url": "https://x/appimage"},
+                    {"name": "Vesper-0.1.5-x86_64.AppImage.sha256", "browser_download_url": "https://x/appimage.sha256"},
+                ],
+            }
+            def fake_download(url, destination):
+                if url.endswith(".sha256"):
+                    destination.write_text(f"{digest}  Vesper-0.1.5-x86_64.AppImage\n")
+                else:
+                    destination.write_bytes(payload)
+            with patch.dict(launcher.os.environ, {"APPIMAGE": str(fake)}), \
+                 patch.object(launcher, "fetch_release", return_value=release), \
+                 patch.object(launcher, "download", side_effect=fake_download):
+                message = launcher.update_from_github(fake, "0.1.4", "rgnldo/vesper-studio")
+                self.assertIn("0.1.5", message)
+            self.assertEqual(fake.read_bytes(), payload)
+            self.assertTrue(os.access(fake, os.X_OK))
 
     def test_resource_paths_exist(self):
         self.assertTrue(server.STATIC_DIR.is_dir())
