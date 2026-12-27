@@ -95,6 +95,7 @@ var HanabiRenderer = GObject.registerClass(
     gstImplName;
     playing;
     randomStartPending;
+    geometryRebuildPending;
     play;
     adapter;
     media;
@@ -131,6 +132,7 @@ var HanabiRenderer = GObject.registerClass(
         if (!app.activeWindow) {
           this.buildUI();
           this.hanabiWindows.forEach((window) => window.present());
+          this.setupMonitorTracking();
         }
       });
       this.connect("command-line", (_app, commandLine) => {
@@ -273,6 +275,81 @@ var HanabiRenderer = GObject.registerClass(
         feature.set_rank(rank);
         console.debug(`changed rank: ${oldRank} -> ${rank} for ${featureName}`);
       }
+    }
+    currentGeometries() {
+      if (!this.display)
+        return [];
+      const list = this.display.get_monitors();
+      return Array.from({ length: list.get_n_items() }, (_, i) => list.get_item(i));
+    }
+    setupMonitorTracking() {
+      if (!this.display)
+        return;
+      const list = this.display.get_monitors();
+      const connectMonitor = (monitor) => {
+        if (monitor)
+          monitor.connect("notify::geometry", () => this.scheduleGeometryRebuild());
+      };
+      for (let i = 0; i < list.get_n_items(); i++)
+        connectMonitor(list.get_item(i));
+      list.connect("items-changed", () => {
+        for (let i = 0; i < list.get_n_items(); i++)
+          connectMonitor(list.get_item(i));
+        this.scheduleGeometryRebuild();
+      });
+    }
+    scheduleGeometryRebuild() {
+      if (this.geometryRebuildPending || windowed)
+        return;
+      // Ao voltar da suspensão ou do desligamento da tela o GDK pode ainda
+      // reportar geometria 0x0; janelas fixas nesse tamanho não se recuperam
+      // (cogl "width > 0" falha e o wallpaper some). Reconstrói quando a
+      // geometria voltar a ser válida.
+      this.geometryRebuildPending = GLib.timeout_add(
+        GLib.PRIORITY_DEFAULT,
+        300,
+        () => {
+          this.geometryRebuildPending = null;
+          this.rebuildWindowsForGeometry();
+          return false;
+        }
+      );
+    }
+    rebuildWindowsForGeometry() {
+      if (windowed || !this.display)
+        return;
+      const monitors = this.currentGeometries();
+      if (!monitors.length)
+        return;
+      if (monitors.some((monitor) => {
+        const geometry = monitor.get_geometry();
+        return geometry.width <= 0 || geometry.height <= 0;
+      }))
+        return;
+      const unchanged = this.hanabiWindows.length > 0
+        && this.monitors.length === monitors.length
+        && this.monitors.every((monitor, index) => {
+          const before = monitor?.get_geometry();
+          const now = monitors[index]?.get_geometry();
+          return before && now
+            && before.x === now.x && before.y === now.y
+            && before.width === now.width && before.height === now.height;
+        });
+      if (unchanged)
+        return;
+      this.monitors = monitors;
+      this.hanabiWindows.forEach((window) => {
+        try {
+          window.destroy();
+        } catch (e) {
+          console.warn(`Falha ao destruir janela antiga: ${e}`);
+        }
+      });
+      this.hanabiWindows = [];
+      this.pictures = [];
+      this.buildUI();
+      this.hanabiWindows.forEach((window) => window.present());
+      console.log(`renderer reenquadrado para ${monitors.length} monitor(es)`);
     }
     buildUI() {
       this.monitors.forEach((gdkMonitor, index) => {

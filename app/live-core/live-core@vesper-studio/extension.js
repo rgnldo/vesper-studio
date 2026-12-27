@@ -1910,6 +1910,7 @@ var HanabiExtension = class extends Extension {
   sleepSignalId = 0;
   resumeTimeoutId = 0;
   resumeReloadTimeoutId = 0;
+  screenSaverSignalId = 0;
   getPlaybackState() {
     return this.playbackState;
   }
@@ -2018,6 +2019,28 @@ var HanabiExtension = class extends Extension {
       );
     } catch (e) {
       logger7.debug(`Não foi possível assinar PrepareForSleep: ${e}`);
+    }
+    // Apagar/acender a tela não gera PrepareForSleep; o ScreenSaver do
+    // GNOME sinaliza o ciclo e o wallpaper precisa ser reenquadrado ao
+    // voltar, senão só um novo login recupera.
+    try {
+      this.screenSaverSignalId = Gio9.DBus.session.signal_subscribe(
+        "org.gnome.ScreenSaver",
+        "org.gnome.ScreenSaver",
+        "ActiveChanged",
+        "/org/gnome/ScreenSaver",
+        null,
+        Gio9.DBusSignalFlags.NONE,
+        (_connection, _sender, _objectPath, _interfaceName, _signalName, parameters) => {
+          const [active] = parameters.deepUnpack();
+          if (active)
+            return;
+          logger7.debug("Tela religada (ScreenSaver inativo); reenquadrando o wallpaper");
+          this.restartRendererAfterResume();
+        }
+      );
+    } catch (e) {
+      logger7.debug(`Não foi possível assinar ActiveChanged: ${e}`);
     }
     this.isEnabled = true;
     if (this.launchRendererTimeoutId)
@@ -2175,6 +2198,14 @@ var HanabiExtension = class extends Extension {
         logger7.debug(`Falha ao cancelar assinatura PrepareForSleep: ${e}`);
       }
       this.sleepSignalId = 0;
+    }
+    if (this.screenSaverSignalId) {
+      try {
+        Gio9.DBus.session.signal_unsubscribe(this.screenSaverSignalId);
+      } catch (e) {
+        logger7.debug(`Falha ao cancelar assinatura ActiveChanged: ${e}`);
+      }
+      this.screenSaverSignalId = 0;
     }
     this.signalConnections.forEach(([emitter, id]) => emitter.disconnect(id));
     this.signalConnections = [];
