@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.14
+
+- Corrige o ícone ausente no GNOME: o AppImage agora inclui os ícones em
+  `usr/share/icons/hicolor` (SVG e PNGs 48–512), que o AppManager exporta
+  para o tema do usuário ao instalar/atualizar. Antes só havia o ícone na
+  raiz do AppDir, que não é pesquisado pelo tema de ícones.
+- O instalador local grava `Icon=vesper-studio` (nome do tema, em vez de
+  caminho absoluto), atualiza o cache com `gtk4-update-icon-cache` (GNOME 51)
+  e o desinstalador remove também os PNGs 48–512.
+
 ## 0.1.13
 
 - Botão "Modo economia" no papel de parede vivo: pausa o vídeo em toda

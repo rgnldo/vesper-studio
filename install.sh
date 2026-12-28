@@ -428,7 +428,7 @@ Name=$APP_NAME
 GenericName=Gerenciador de temas e papéis de parede
 Comment=Gerencie temas do GNOME e a rotação de papéis de parede no Bluefin
 Exec="$LAUNCHER"
-Icon=$ICON_FILE
+Icon=$APP_ID
 Terminal=false
 Categories=Settings;DesktopSettings;
 Keywords=theme;wallpaper;temas;wallpaper;papel-de-parede;bluefin;gnome;
@@ -446,11 +446,14 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
 fi
 
-if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-  # Sem index.theme no diretório do usuário, -t trata hicolor como tema e
-  # atualiza o cache (sem isso o ícone do app não aparece no GNOME).
-  gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
-fi
+# Sem index.theme no diretório do usuário, -t trata hicolor como tema e
+# atualiza o cache (sem isso o ícone do app não aparece no GNOME). O GNOME 51
+# usa o cache do GTK 4; o gtk3 fica como fallback para ambientes antigos.
+for icon_cache_tool in gtk4-update-icon-cache gtk-update-icon-cache; do
+  if command -v "$icon_cache_tool" >/dev/null 2>&1; then
+    "$icon_cache_tool" -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+done
 
 echo
 echo "$APP_NAME instalado com sucesso."

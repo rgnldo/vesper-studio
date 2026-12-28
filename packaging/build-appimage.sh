@@ -42,6 +42,16 @@ chmod +x "$APPDIR/AppRun"
 cp packaging/vesper-studio.desktop "$APPDIR/"
 cp app/static/icon.svg "$APPDIR/vesper-studio.svg"
 ln -s vesper-studio.svg "$APPDIR/.DirIcon"
+# Ícones no tema hicolor dentro do AppDir: o AppManager extrai
+# usr/share/icons/hicolor/... para o tema do usuário. Sem isso o atalho
+# Icon=vesper-studio fica sem ícone no GNOME ao instalar o AppImage.
+ICON_THEME="$APPDIR/usr/share/icons/hicolor"
+install -Dm0644 app/static/icon.svg "$ICON_THEME/scalable/apps/vesper-studio.svg"
+for png_size in 48 64 128 256 512; do
+    png_src="app/static/icons/icon-${png_size}.png"
+    [[ -f "$png_src" ]] || { echo "Ícone ausente: $png_src" >&2; exit 1; }
+    install -Dm0644 "$png_src" "$ICON_THEME/${png_size}x${png_size}/apps/vesper-studio.png"
+done
 mkdir -p "$APPDIR/usr/share/metainfo"
 cp packaging/vesper-studio.appdata.xml "$APPDIR/usr/share/metainfo/"
 cp LICENSE NOTICE.md "$APPDIR/"

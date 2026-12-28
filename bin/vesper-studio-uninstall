@@ -71,6 +71,9 @@ remove_path() {
 remove_path "$APP_DIR"
 remove_path "$DESKTOP_FILE"
 remove_path "$ICON_FILE"
+for png_size in 48 64 128 256 512; do
+  remove_path "$DATA_HOME/icons/hicolor/${png_size}x${png_size}/apps/$APP_ID.png"
+done
 remove_path "$CACHE_DIR"
 remove_path "$STATE_DIR"
 
@@ -107,9 +110,11 @@ remove_path "$UNINSTALLER"
 if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "$DATA_HOME/applications" ]]; then
   update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
 fi
-if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d "$DATA_HOME/icons/hicolor" ]]; then
-  gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
-fi
+for icon_cache_tool in gtk4-update-icon-cache gtk-update-icon-cache; do
+  if command -v "$icon_cache_tool" >/dev/null 2>&1 && [[ -d "$DATA_HOME/icons/hicolor" ]]; then
+    "$icon_cache_tool" -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+done
 
 echo "$APP_NAME (Vesper Studio) desinstalado."
 if (( removed == 0 )); then

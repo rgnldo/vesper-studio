@@ -134,6 +134,26 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue(server.STATIC_DIR.is_dir())
         self.assertTrue(server.LIVECORE_BUNDLE_DIR.is_dir())
 
+    def test_appimage_bundles_hicolor_icons_for_appmanager_export(self):
+        # O AppManager só exporta para ~/.local/share/icons/hicolor os ícones
+        # do AppDir em usr/share/icons; o atalho Icon=vesper-studio depende disso.
+        desktop = (ROOT / "packaging/vesper-studio.desktop").read_text()
+        self.assertIn("Icon=vesper-studio", desktop)
+        script = (ROOT / "packaging/build-appimage.sh").read_text()
+        self.assertIn('usr/share/icons/hicolor', script)
+        self.assertIn("$ICON_THEME/scalable/apps/vesper-studio.svg", script)
+        self.assertTrue((ROOT / "app/static/icon.svg").is_file())
+        for size in (48, 64, 128, 256, 512):
+            self.assertTrue((ROOT / f"app/static/icons/icon-{size}.png").is_file())
+        uninstaller = (ROOT / "bin/vesper-studio-uninstall").read_text()
+        self.assertIn('for png_size in 48 64 128 256 512', uninstaller)
+
+    def test_installer_desktop_uses_theme_icon_name(self):
+        installer = (ROOT / "install.sh").read_text()
+        self.assertIn("Icon=$APP_ID", installer)
+        self.assertNotIn("Icon=$ICON_FILE", installer)
+        self.assertIn("gtk4-update-icon-cache", installer)
+
     def test_no_previous_application_ids_in_runtime(self):
         for path in (ROOT / "app").rglob("*"):
             if path.suffix in (".js", ".py", ".json", ".xml", ".html"):
