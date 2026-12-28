@@ -2040,9 +2040,23 @@ var HanabiExtension = class extends Extension {
         Gio9.DBusSignalFlags.NONE,
         (_connection, _sender, _objectPath, _interfaceName, _signalName, parameters) => {
           const [active] = parameters.deepUnpack();
-          if (active)
+          if (active) {
+            // Lock (unlock-dialog) tem tratamento próprio em
+            // onSessionModeUpdated (respeita show-on-lock-screen). Só a tela
+            // apagada sem lock é desperdício puro: ninguém vê o vídeo, mas o
+            // GStreamer continuaria decodificando. Encerra o renderer.
+            if (Main5.sessionMode.currentMode === "unlock-dialog")
+              return;
+            logger7.debug("Tela apagada (ScreenSaver ativo); encerrando o renderer");
+            this.cancelResumeRestart();
+            this.suspendRenderer();
             return;
+          }
           logger7.debug("Tela religada (ScreenSaver inativo); reenquadrando o wallpaper");
+          // suspendRenderer marca rendererSuspended e encerra o processo;
+          // liberar o estado aqui deixa o restartRendererAfterResume (que
+          // espera o compositor reconstruir monitores) subir uma instância nova.
+          this.rendererSuspended = false;
           this.restartRendererAfterResume();
         }
       );
