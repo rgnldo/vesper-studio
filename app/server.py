@@ -43,7 +43,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.12"
+VERSION = "0.1.13"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2627,7 +2627,7 @@ def apply_live_wallpaper(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
     action = payload.get("action", "apply")
-    if action not in {"apply", "stop", "settings", "pause", "resume", "restore", "repair"}:
+    if action not in {"apply", "stop", "settings", "pause", "resume", "restore", "repair", "battery_saver"}:
         raise AppError("Ação inválida para o papel de parede vivo.")
     if not hanabi_installed():
         raise AppError(
@@ -2711,6 +2711,23 @@ def apply_live_wallpaper(payload: dict) -> dict:
         message = (
             "Renderização do papel de parede vivo restaurada ao padrão "
             "(Conter sem distorção, cantos 30, rotação automática desligada)."
+        )
+    elif action == "battery_saver":
+        # Modo economia em ociosidade: o vídeo só é reproduzido quando alguém
+        # pode estar olhando — área de trabalho visível, máquina na tomada e
+        # tela acesa. Cobertura de janela, tela de bloqueio, tela apagada
+        # (0.1.12) e bateria param a decodificação.
+        for key, value in {
+            "pause-on-battery": 1,
+            "pause-on-maximize-or-fullscreen": 1,
+            "pause-on-focus": True,
+            "show-on-lock-screen": False,
+        }.items():
+            gsettings_set_variant(HANABI_SCHEMA, key, value)
+        message = (
+            "Modo economia aplicado: pausa na bateria, com janelas "
+            "maximizadas/em tela cheia e com qualquer janela em foco; "
+            "também na tela de bloqueio. Use Restaurar para voltar ao padrão."
         )
     else:
         updates: dict[str, object] = {}

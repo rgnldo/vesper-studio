@@ -1639,7 +1639,7 @@ async function liveWallpaperAction(body, successMessage) {
     return;
   }
   const flag = $("#lw-dirty");
-  const buttons = ["#btn-lw-save", "#btn-lw-restore", "#btn-lw-pause", "#btn-lw-toggle"]
+  const buttons = ["#btn-lw-save", "#btn-lw-restore", "#btn-lw-battery", "#btn-lw-pause", "#btn-lw-toggle"]
     .map((selector) => $(selector))
     .filter(Boolean);
   for (const button of buttons) button.disabled = true;
@@ -1984,6 +1984,9 @@ function bindEvents() {
   $("#btn-lw-pause").addEventListener("click", () => {
     if (!state?.live_wallpaper?.active) return;
     liveWallpaperAction({ action: state.live_wallpaper.paused ? "resume" : "pause" });
+  });
+  $("#btn-lw-battery").addEventListener("click", () => {
+    liveWallpaperAction({ action: "battery_saver" });
   });
   $("#btn-gdm-generate").addEventListener("click", generateGdmPoster);
   $("#btn-gdm-install").addEventListener("click", installGdmPoster);

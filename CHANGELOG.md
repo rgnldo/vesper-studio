@@ -1,4 +1,11 @@
-## Changelog
+# Changelog
+
+## 0.1.13
+
+- Botão "Modo economia" no papel de parede vivo: pausa o vídeo em toda
+  ociosidade — na bateria, com janelas maximizadas ou em tela cheia, com
+  qualquer janela em foco, na tela de bloqueio e com a tela apagada (0.1.12).
+  O vídeo só é reproduzido quando alguém pode estar vendo o fundo.
 
 ## 0.1.12
 
@@ -34,3 +41,88 @@
 - Corrige a verificação TLS nas consultas ao Debian e demais downloads do
   AppImage usando o repositório de certificados do sistema, sem desativar a
   validação de certificados.
+
+## 0.1.7
+
+- Nova seção "Tela de login (GDM)": explica que o GNOME não reproduz vídeo na
+  tela de login (sessão separada, sem extensões) e aponta a tela de bloqueio
+  como alternativa animada.
+- "Gerar quadro do GDM" extrai um quadro do vídeo atual do papel de parede
+  vivo (ou copia a imagem de fundo) em resolução plena e escreve o snippet
+  dconf pronto para /etc/dconf/db/gdm.d, com os comandos sudo exibidos na
+  interface (o Vesper não tem acesso de administrador).
+
+## 0.1.6
+
+- A versão nova assume automaticamente quando um servidor de versão anterior
+  do Vesper ainda está ativo; antes, a abertura era bloqueada com "Outra
+  versão está ativa" e o navegador não abria.
+- --update agora verifica TLS com o bundle de CAs embutido (certifi), com
+  fallback para os caminhos de Debian e Fedora/Bluefin.
+- O cache de ícones hicolor é atualizado na instalação para o ícone aparecer
+  imediatamente no menu.
+
+## 0.1.5
+
+- Corrige a rotação de live wallpapers para ignorar arquivos temporários
+  `.tmp.*` deixados por downloads interrompidos.
+- Suspende o renderer antes de `PrepareForSleep` e o recria após a retomada,
+  reduzindo consumo durante suspensão e evitando relógio GStreamer inválido.
+- Valida o cabeçalho, a URL e o tamanho do `.zsync` durante o build do AppImage.
+
+## 0.1.4
+
+- Wallpaper ao vivo recupera sozinho ao desligar/religar a tela e ao suspender
+  e retomar; antes, só um novo login resolvia.
+- O renderer acompanha a geometria dos monitores e reconstrói janelas que
+  nasceram com tamanho zero durante a transição (vídeo tocando sem aparecer).
+- A extensão assina `org.gnome.ScreenSaver.ActiveChanged` e reenquadra o
+  wallpaper quando a tela acorda, além do caso de suspensão real.
+
+## 0.1.3
+
+- Wallpaper ao vivo volta após suspender/resumir: o reinício do renderer agora
+  é adiado e os atores de fundo são reconstruídos, corrigindo a falha em que o
+  wallpaper estático permanecia visível (atores com tamanho zero após a
+  suspensão). Antes, só um novo login resolvia.
+- `--stop` só encerra o servidor quando o PID registrado ainda corresponde ao
+  dono, horário de início e comando; reinício de PID não encerra processo alheio.
+- Servidor vivo sem estado válido (formato antigo ou arquivo corrompido) é
+  adotado em vez de iniciar um segundo em paralelo; `--stop` também encerra
+  servidores residuais verificados.
+- Diretório de estado reforçado para 0700 mesmo se preexistente.
+- Runtimes extraídos de versões antigas (~43 MB cada) são removidos ao iniciar
+  uma nova sessão; qualquer processo executando de dentro de um runtime o
+  protege, inclusive uso em primeiro plano.
+
+## 0.1.2
+
+- Salvar a pasta de vídeos não revalida nem sobrescreve a biblioteca de imagens.
+- Padrões incluem apenas pastas existentes e específicas de wallpapers,
+  sem varrer toda a biblioteca pessoal de imagens/vídeos.
+- Configuração vazia ou pasta removida não volta silenciosamente à busca ampla.
+- Caminhos duplicados são normalizados e eliminados da configuração.
+- Corrigida a persistência da pasta escolhida quando `~/Pictures` não existe.
+
+## 0.1.1
+
+- Health do live wallpaper distingue relogin pendente, schema ausente e renderer
+  indisponível; nenhuma tentativa de encerrar a sessão do usuário.
+- Pasta vazia permitida ao salvar ajustes com rotação desligada; pasta válida
+  obrigatória ao habilitar rotação.
+- Falha de renderer após recuperação retorna 503, não falso sucesso.
+- Log registra o motivo das respostas de erro, sem corpo da requisição/token.
+- Biblioteca respeita o bloqueio de ativação antes do primeiro relogin.
+- Launcher aceita porta explícita para manter a URL ao reiniciar/atualizar.
+- Cache estático versionado para evitar JavaScript antigo após atualização.
+
+## 0.1.0
+
+- Publicação inicial como Vesper, preservando o código e o fluxo do snapshot 1.0.11.
+- Identidade própria para aplicação, estado XDG, extensão, schema e renderer.
+- Runtime Python/Pillow empacotado via PyInstaller em AppImage x86_64.
+- Launcher com lock de instância, health check, logs, start/stop e runtime persistente.
+- Modelo GitHub Actions: testes, smoke test, artefatos por commit e releases por
+  tag; ativação depende de permissão `workflow` na credencial de publicação.
+- Documentação de atualização manual, rollback e validação da extensão.
+- Sem reivindicação de correção de bugs visuais herdados.
