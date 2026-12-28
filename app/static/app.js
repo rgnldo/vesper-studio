@@ -469,6 +469,11 @@ function liveFoldersLabel() {
 
 function syncRotationDraftFromState() {
   const rotation = state.wallpaper.rotation;
+  $("#rotation-frequency").value = rotation.login ? "login" : "interval";
+  if (rotation.items?.length) {
+    defaultDurationMinutes = rotation.items[0].duration / 60;
+    $("#rotation-default-duration").value = String(defaultDurationMinutes);
+  }
   const transition = Number.isFinite(Number(rotation.transition)) ? Number(rotation.transition) : 5;
   rotationDraft = {
     items: (state.wallpaper.library || []).map((item) => ({ file: item.path })),
@@ -477,6 +482,7 @@ function syncRotationDraftFromState() {
   const durationMinutes = Number($("#rotation-default-duration")?.value || 30);
   rotationBaseline = JSON.stringify({
     items: (rotation.items || []).map((item) => item.file),
+    login: Boolean(rotation.login),
     duration: durationMinutes,
     transition: Math.round(transition * 1000) / 1000,
   });
@@ -487,6 +493,7 @@ function rotationSnapshot() {
   const durationMinutes = Number($("#rotation-default-duration")?.value || 30);
   return JSON.stringify({
     items: rotationDraft.items.map((item) => item.file),
+    login: $("#rotation-frequency").value === "login",
     duration: durationMinutes,
     transition: Math.round(Number(rotationDraft.transition) * 1000) / 1000,
   });
@@ -509,11 +516,17 @@ function rotationCycleSeconds() {
 function updateRotationCycleLabel() {
   const count = rotationDraft.items.length;
   const label = $("#rotation-cycle-label");
+  const login = $("#rotation-frequency").value === "login";
+  $("#rotation-transition").disabled = $("#rotation-default-duration").disabled = login;
   if (!count) {
     label.textContent = "Nenhuma imagem na pasta estática configurada";
     return;
   }
   const durationMinutes = Number($("#rotation-default-duration")?.value || 30);
+  if (login) {
+    label.textContent = `${count} imagem(ns) · próxima imagem ao iniciar uma nova sessão do GNOME`;
+    return;
+  }
   const average = durationMinutes * 60;
   label.textContent = `${count} imagem(ns) da pasta configurada · ciclo de ${humanDuration(rotationCycleSeconds())} · média ${humanDuration(average)}`;
 }
@@ -574,7 +587,7 @@ function renderWallpaperHero() {
     title = "Papel dinâmico do Bluefin";
     subtitle = "Wallpaper sazonal e dinâmico do sistema (/var/lib/bluefin/backgrounds/current-bluefin.xml).";
   } else if (current.kind === "single") {
-    badgeText = "Imagem fixa";
+    badgeText = rotation.login ? "Troca no login" : "Imagem fixa";
     title = basename(current.path || current.preview_path || "") || "Imagem fixa";
     subtitle = current.path ? abbreviateHome(dirname(current.path)) : subtitle;
   }
@@ -594,7 +607,7 @@ function renderWallpaperHero() {
     chips.push('<span class="chip good">Padrão do sistema</span>');
     chips.push('<span class="chip">Dinâmico por horário/estação</span>');
   } else if (current.kind === "single") {
-    chips.push('<span class="chip">Imagem fixa</span>');
+    chips.push(`<span class="chip">${rotation.login ? "Troca no login" : "Imagem fixa"}</span>`);
     chips.push(`<span class="chip">Enquadramento: ${escapeHtml(PICTURE_OPTION_LABELS[current.picture_options] || current.picture_options)}</span>`);
   } else {
     chips.push('<span class="chip warn">Configuração personalizada</span>');
@@ -625,7 +638,10 @@ function renderRotation() {
   $("#rotation-path-label").textContent = abbreviateHome(state.wallpaper.storage.rotation_xml);
 
   const statusBadge = $("#rotation-status-badge");
-  if (rotation.active) {
+  if (rotation.login) {
+    statusBadge.textContent = "Troca no login";
+    statusBadge.className = "pill good";
+  } else if (rotation.active) {
     statusBadge.textContent = "Rotação ativa";
     statusBadge.className = "pill good";
   } else if (rotation.exists && rotation.items.length) {
@@ -907,6 +923,7 @@ async function saveRotation() {
       method: "POST",
       body: {
         items: rotationDraft.items.map((item) => ({ file: item.file })),
+        login: $("#rotation-frequency").value === "login",
         duration: Math.round(Number($("#rotation-default-duration").value || 30) * 60),
         transition: Number(rotationDraft.transition),
         options: $("#picture-options").value || "zoom",
@@ -1356,6 +1373,44 @@ function showFarewell() {
 
 /* -------------------------------------------------------------- navegação */
 
+let rotationRefreshTimer;
+function scheduleRotationRefresh(immediate = false) {
+  clearTimeout(rotationRefreshTimer);
+  if (!state || document.hidden || !$("#tab-wallpapers").classList.contains("is-active")) return;
+  const rotation = state.wallpaper.rotation;
+  const live = state.live_wallpaper;
+  const timedVideo = live.active && live.current.change_wallpaper && !live.current.change_wallpaper_login;
+  const timedImage = rotation.active && rotation.items.length > 1;
+  if (!timedImage && !timedVideo) return;
+  const seconds = Math.min(timedImage ? rotation.next_seconds || 60 : Infinity, timedVideo ? 60 : Infinity);
+  rotationRefreshTimer = setTimeout(async () => {
+    const previous = state;
+    try {
+      const status = await api("/api/rotation-status");
+      if (state !== previous) return;
+      if (timedImage && status.image && rotation.items[status.index]?.file === status.image) {
+        rotation.active_index = status.index;
+        rotation.next_seconds = status.next;
+        state.wallpaper.current.preview_path = status.image;
+        state.wallpaper.current.preview_version = status.image_version;
+        renderWallpaperHero();
+      }
+      if (timedVideo && status.video && status.video !== live.current.video_path) {
+        live.current.video_path = status.video;
+        live.current.video_name = basename(status.video);
+        live.current.video_version = status.video_version;
+        $("#lw-current-video").textContent = `Vídeo atual: ${live.current.video_name}`;
+        renderLiveLibrary();
+      }
+      if (!gdmBusy && ["auto", "video", "wallpaper"].includes($("#gdm-source").value)) updateGdmPreview();
+    } catch {
+      rotation.next_seconds = 60;
+    } finally {
+      scheduleRotationRefresh();
+    }
+  }, immediate ? 0 : Math.ceil(seconds * 1000) + 250);
+}
+
 function switchTab(name) {
   const valid = ["themes", "wallpapers", "apps", "about"];
   const target = valid.includes(name) ? name : "themes";
@@ -1371,6 +1426,7 @@ function switchTab(name) {
   if (location.hash !== `#${target}`) {
     history.replaceState(null, "", `#${target}`);
   }
+  scheduleRotationRefresh(true);
 }
 
 /* -------------------------------------------------------------- render all */
@@ -1452,6 +1508,8 @@ function renderLiveWallpaper() {
   pauseSelect.value = String(current.pause_on_fullscreen ?? 0);
   $("#lw-lock-screen").checked = current.show_on_lock_screen !== false;
   $("#lw-change-wallpaper").checked = Boolean(current.change_wallpaper);
+  $("#lw-frequency").value = current.change_wallpaper_login ? "login" : "interval";
+  updateLiveFrequency();
   $("#lw-change-wallpaper-interval").value = String(current.change_wallpaper_interval ?? 15);
   $("#lw-change-wallpaper-mode").value = String(current.change_wallpaper_mode ?? 1);
   $("#lw-change-wallpaper-directory").value = abbreviateHome(current.change_wallpaper_directory || "");
@@ -1903,6 +1961,7 @@ function renderAll() {
   renderRotation();
   renderLiveWallpaper();
   renderGdm();
+  scheduleRotationRefresh();
   renderLibraryControls();
   renderLibrary();
   renderLiveLibrary();
@@ -1920,7 +1979,20 @@ function renderAll() {
 
 /* ------------------------------------------------------------------ eventos */
 
+function updateLiveFrequency() {
+  const disabled = !$("#lw-change-wallpaper").checked;
+  $("#lw-frequency").disabled = disabled;
+  $("#lw-change-wallpaper-interval").disabled = disabled || $("#lw-frequency").value === "login";
+}
+
 function bindEvents() {
+  document.addEventListener("visibilitychange", () => scheduleRotationRefresh(true));
+  $("#rotation-frequency").addEventListener("change", () => {
+    updateRotationDirtyUI();
+    updateRotationCycleLabel();
+  });
+  $("#lw-frequency").addEventListener("change", updateLiveFrequency);
+  $("#lw-change-wallpaper").addEventListener("change", updateLiveFrequency);
   for (const button of $$(".tab")) {
     button.addEventListener("click", () => switchTab(button.dataset.tab));
   }
@@ -2040,6 +2112,7 @@ function bindEvents() {
     pause_on_fullscreen: Number($("#lw-pause").value),
     show_on_lock_screen: $("#lw-lock-screen").checked,
     change_wallpaper: $("#lw-change-wallpaper").checked,
+    change_wallpaper_login: $("#lw-frequency").value === "login",
     change_wallpaper_interval: Number($("#lw-change-wallpaper-interval").value),
     change_wallpaper_mode: Number($("#lw-change-wallpaper-mode").value),
     change_wallpaper_directory: $("#lw-change-wallpaper-directory").value,

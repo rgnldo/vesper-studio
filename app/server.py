@@ -44,7 +44,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.15"
+VERSION = "0.1.16"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -327,6 +327,8 @@ def gsettings_get_int(schema: str, key: str) -> int:
 
 
 def gsettings_set_variant(schema: str, key: str, value: object) -> None:
+    if isinstance(value, str):
+        return gsettings_set_string(schema, key, value)
     if isinstance(value, bool):
         rendered = "true" if value else "false"
     else:
@@ -1039,6 +1041,8 @@ def parse_rotation_xml(path: Path) -> dict:
 
     n = len(info["items"])
     if n:
+        if transition_value is None:
+            info["transition"] = 0.0
         info["total_seconds"] = round(
             sum(item["duration"] for item in info["items"]) + n * info["transition"], 3
         )
@@ -1076,6 +1080,7 @@ def rotation_active_index(rotation: dict) -> int | None:
     for index, item in enumerate(items):
         segment = item["duration"] + transition
         if position < acc + segment:
+            rotation["next_seconds"] = acc + segment - position
             return index
         acc += segment
     return 0
@@ -1274,7 +1279,8 @@ def wallpaper_state() -> dict:
             "is_rotation_active": is_rotation_active,
             "is_bluefin_default": is_bluefin_default,
         },
-        "rotation": {**rotation, "active": is_rotation_active, "active_index": active_index},
+        "rotation": {**rotation, "active": is_rotation_active, "active_index": active_index,
+                     "login": bool(login_rotation().get("images"))},
         "options": PICTURE_OPTIONS,
         "library": library["items"],
         "folders": library["folders"],
@@ -1975,6 +1981,47 @@ def validate_picture_options(value: object) -> str:
     return value
 
 
+def login_rotation() -> dict:
+    try:
+        data = json.loads((CONFIG_HOME / APP_ID / "login.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def configure_login(key, value):
+    if DRY_RUN:
+        return
+    config = login_rotation()
+    if not value and key not in config:
+        return
+    if value:
+        config[key] = value
+    else:
+        config.pop(key, None)
+    root = CONFIG_HOME / APP_ID
+    desktop = CONFIG_HOME / "autostart/vesper-studio-rotation.desktop"
+
+    def write(path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            f.write(text)
+        os.replace(f.name, path)
+
+    if config:
+        helper = root / "login.js"
+        write(helper, (LIVECORE_BUNDLE_DIR.parent / "login.js").read_text())
+        escaped = str(helper).replace("%", "%%")
+        for char in ('\\', '"', '`', '$'):
+            escaped = escaped.replace(char, '\\' + char)
+        escaped = escaped.replace('\\', '\\\\')
+        write(desktop, "[Desktop Entry]\nType=Application\nName=Vesper Rotation\n"
+              f'Exec=gjs "{escaped}"\nOnlyShowIn=GNOME;\nNoDisplay=true\n')
+    else:
+        desktop.unlink(missing_ok=True)
+    write(root / "login.json", json.dumps(config, ensure_ascii=False))
+
+
 def save_rotation(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
@@ -2016,11 +2063,25 @@ def save_rotation(payload: dict) -> dict:
         items.append({"file": file_key, "duration": round(duration, 3)})
 
     options = validate_picture_options(payload.get("options"))
+    login = payload.get("login", False)
+    if not isinstance(login, bool):
+        raise AppError("Frequência de rotação inválida.")
+    files = [item["file"] for item in items]
+    current = uri_to_path(gsettings_get_string("org.gnome.desktop.background", "picture-uri"))
     write_rotation_xml(items, transition)
-    set_background_uris(ROTATION_XML.resolve().as_uri(), options)
+    if login:
+        initial = str(current) if str(current) in files else files[0]
+        set_background_uris(Path(initial).as_uri(), options)
+    else:
+        # Gravar novamente o mesmo URI não emite changed no GSettings.
+        if current and path_key(current) == path_key(ROTATION_XML):
+            set_background_uris(Path(files[0]).as_uri())
+        set_background_uris(ROTATION_XML.resolve().as_uri(), options)
+    configure_login("images", files if login else None)
     return {
         "ok": True,
-        "message": f"Rotação salva e ativada com {len(items)} imagem(ns).",
+        "message": ("A imagem mudará a cada login." if login else
+                    f"Rotação salva e ativada com {len(items)} imagem(ns)."),
         "state": build_state(),
     }
 
@@ -2033,6 +2094,7 @@ def apply_single_wallpaper(payload: dict) -> dict:
         raise AppError("Imagem inválida, vazia ou indisponível.")
     options = validate_picture_options(payload.get("options"))
     set_background_uris(resolved.as_uri(), options)
+    configure_login("images", None)
     return {
         "ok": True,
         "message": f"Papel de parede fixo aplicado: {resolved.name}",
@@ -2101,6 +2163,7 @@ def bluefin_default_usable_path() -> Path | None:
 
 def restore_bluefin_wallpaper(payload: dict) -> dict:
     options = validate_picture_options(payload.get("options") if isinstance(payload, dict) else None)
+    configure_login("images", None)
     usable = bluefin_default_usable_path()
     if usable is not None:
         set_background_uris(usable.as_uri(), options)
@@ -2193,17 +2256,23 @@ LIVECORE_PREVIOUS = {
 }
 
 
-def livecore_update_script() -> bool:
-    target = HANABI_DIR / "extension.js"
-    source = LIVECORE_BUNDLE_DIR / "extension.js"
+def livecore_update_script(relative="extension.js") -> bool:
+    target = HANABI_DIR / relative
+    source = LIVECORE_BUNDLE_DIR / relative
+    known = LIVECORE_PREVIOUS if relative == "extension.js" else {
+        "e399a6a43ceb73e1b12114106ebbf71ebe05e2ba775a42d15ba011709986ece6",
+        "45ed5a0944cef24963450676392831b04a343482cb04678151c938d14de17ef8",
+    }
+    if target.parent.is_symlink() or not target.is_file():
+        return False
     if DRY_RUN or target.is_symlink() or HANABI_DIR.is_symlink() or not source.is_file():
         return False
     try:
         original = target.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
-        if digest not in LIVECORE_PREVIOUS or original == source.read_bytes():
+        if digest not in known or original == source.read_bytes():
             return False
-        backup = STATE_DIR / "backups" / digest / "extension.js"
+        backup = STATE_DIR / "backups" / digest / target.name
         backup.parent.mkdir(parents=True, exist_ok=True)
         if not backup.exists():
             with backup.open("xb") as stream:
@@ -2528,7 +2597,8 @@ def live_wallpaper_state() -> dict:
             "pause_on_mpris": gsettings_get_bool(HANABI_SCHEMA, "pause-on-mpris-playing") if available else False,
             "pause_on_battery": gsettings_get_int(HANABI_SCHEMA, "pause-on-battery") if available else 0,
             "random_start": gsettings_get_bool(HANABI_SCHEMA, "random-start-position") if available else False,
-            "change_wallpaper": gsettings_get_bool(HANABI_SCHEMA, "change-wallpaper") if available else False,
+            "change_wallpaper": (gsettings_get_bool(HANABI_SCHEMA, "change-wallpaper") or bool(login_rotation().get("videos"))) if available else False,
+            "change_wallpaper_login": bool(login_rotation().get("videos")),
             "change_wallpaper_directory": gsettings_get_string(HANABI_SCHEMA, "change-wallpaper-directory-path") if available else "",
             "change_wallpaper_interval": gsettings_get_int(HANABI_SCHEMA, "change-wallpaper-interval") if available else 15,
             "change_wallpaper_mode": gsettings_get_int(HANABI_SCHEMA, "change-wallpaper-mode") if available else 1,
@@ -2874,6 +2944,7 @@ def apply_live_wallpaper(payload: dict) -> dict:
             raise AppError("O renderizador do papel de parede vivo não está em execução.", 409)
         message = "Vídeo pausado." if action == "pause" else "Vídeo retomado."
     elif action == "restore":
+        configure_login("videos", None)
         for key, value in HANABI_RENDER_DEFAULTS.items():
             gsettings_set_variant(HANABI_SCHEMA, key, value)
         message = (
@@ -2946,8 +3017,8 @@ def apply_live_wallpaper(payload: dict) -> dict:
             updates["change-wallpaper-interval"] = value
         if "change_wallpaper_mode" in payload:
             value = payload["change_wallpaper_mode"]
-            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 3:
-                raise AppError("Modo de rotação deve ficar entre 0 e 3.")
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 2:
+                raise AppError("Modo de rotação deve ficar entre 0 e 2.")
             updates["change-wallpaper-mode"] = value
         if "change_wallpaper_directory" in payload:
             raw = payload["change_wallpaper_directory"]
@@ -2985,6 +3056,14 @@ def apply_live_wallpaper(payload: dict) -> dict:
             updates["corner-radius"] = value
         if not updates:
             raise AppError("Nenhum ajuste foi informado.")
+        if "change-wallpaper" in updates:
+            login = payload.get("change_wallpaper_login", False)
+            if not isinstance(login, bool):
+                raise AppError("Frequência de rotação inválida.")
+            login = login and updates["change-wallpaper"]
+            configure_login("videos", login)
+            # Configure pasta, intervalo e ordem antes de ativar o timer.
+            updates["change-wallpaper"] = updates.pop("change-wallpaper") and not login
         for key, value in updates.items():
             gsettings_set_variant(HANABI_SCHEMA, key, value)
         message = "Ajustes do papel de parede vivo salvos."
@@ -3280,6 +3359,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             if route == "/api/state":
                 self._send_json({"ok": True, "state": build_state()})
                 return
+            if route == "/api/rotation-status":
+                rotation = parse_rotation_xml(ROTATION_XML)
+                index = rotation_active_index(rotation)
+                image = rotation["items"][index]["file"] if index is not None else None
+                video = gsettings_get_string(HANABI_SCHEMA, "video-path") if hanabi_installed() else ""
+                self._send_json({"ok": True, "index": index, "next": rotation.get("next_seconds"),
+                                 "image": image, "image_version": media_version(image),
+                                 "video": video, "video_version": media_version(video)})
+                return
             if route == "/api/live-health":
                 self._send_json({"ok": True, **hanabi_renderer_health()})
                 return
@@ -3434,8 +3522,11 @@ def main() -> int:
     # Garante que a extensão Live Core embutida esteja instalada no usuário.
     if not hanabi_installed():
         livecore_install_extension()
-    elif livecore_update_script():
-        print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
+    else:
+        changed = livecore_update_script()
+        renderer_changed = livecore_update_script("renderer/renderer.js")
+        if changed or renderer_changed:
+            print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
 
     watchdog_stop = threading.Event()
     threading.Thread(

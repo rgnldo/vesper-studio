@@ -202,6 +202,13 @@
 
           <div class="rotation-settings">
             <label class="field field-inline">
+              <span>Trocar imagem</span>
+              <select id="rotation-frequency">
+                <option value="interval">Por intervalo</option>
+                <option value="login">Somente a cada login</option>
+              </select>
+            </label>
+            <label class="field field-inline">
               <span>Transição entre imagens (s)</span>
               <input type="number" id="rotation-transition" min="0" max="60" step="0.5" value="5">
             </label>
@@ -283,6 +290,13 @@
             <label class="field field-inline">
               <span>Rotacionar vídeos do papel de parede vivo</span>
               <input type="checkbox" id="lw-change-wallpaper">
+            </label>
+            <label class="field field-inline">
+              <span>Trocar vídeo</span>
+              <select id="lw-frequency">
+                <option value="interval">Por intervalo</option>
+                <option value="login">Somente a cada login</option>
+              </select>
             </label>
             <label class="field field-inline">
               <span>Tempo da rotação (minutos)</span>

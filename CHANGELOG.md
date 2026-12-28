@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.16
+
+- Escolha **Por intervalo** ou **Somente a cada login** separadamente para
+  imagens e vídeos. O login usa a inicialização automática do GNOME, sem
+  manter o Vesper aberto. Desbloquear a tela não avança a lista.
+- O Live Core preserva o prazo da próxima troca após reiniciar o renderer.
+  Se o prazo vencer com o vídeo pausado, a troca ocorre ao retomar.
+- A rotação de imagens recupera a duração do XML, respeita transição zero
+  e reaplica o slideshow quando a configuração muda no mesmo arquivo.
+- GDM: seleção visual paginada, prévia da fonte escolhida, suporte a JPEG XL
+  via FFmpeg e conferência do JPEG preparado antes da instalação.
+- Menos verificações em ociosidade, processamento limitado de miniaturas
+  e espera progressiva quando o renderer falha repetidamente.
+- Abra a nova versão e faça logout/login para carregar o Live Core atualizado.
+  Scripts de versões conhecidas recebem backup; alterações locais são preservadas.
+
 ## 0.1.15
 
 - Fundo estático do GDM no GNOME OS e Bluefin: o Vesper personaliza o tema

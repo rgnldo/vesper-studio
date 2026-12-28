@@ -471,6 +471,7 @@ var HanabiRenderer = GObject.registerClass(
       );
       this.adapter.connect("state-changed", (_adapter, state) => {
         this.playing = state === GstPlay.PlayState.PLAYING;
+        if (this.playing && changeWallpaper && !changeWallpaperTimerId) this.setAutoWallpaper();
         this.dbus.emit_signal(
           "isPlayingChanged",
           new GLib.Variant("(b)", [this.playing])
@@ -498,6 +499,7 @@ var HanabiRenderer = GObject.registerClass(
       });
       this.media.connect("notify::playing", (media) => {
         this.playing = media.get_playing();
+        if (this.playing && changeWallpaper && !changeWallpaperTimerId) this.setAutoWallpaper();
         this.dbus.emit_signal(
           "isPlayingChanged",
           new GLib.Variant("(b)", [this.playing])
@@ -600,68 +602,73 @@ var HanabiRenderer = GObject.registerClass(
       }
     }
     setAutoWallpaper() {
-      let currentIndex = 0;
-      let videoPaths = [];
-      const dir = Gio.File.new_for_path(changeWallpaperDirectoryPath);
-      if (dir.query_file_type(Gio.FileQueryInfoFlags.NONE, null) !== Gio.FileType.DIRECTORY)
-        return;
-      const enumerator = dir.enumerate_children(
-        "standard::*",
-        Gio.FileQueryInfoFlags.NONE,
-        null
-      );
-      let fileInfo;
-      while (fileInfo = enumerator.next_file(null)) {
-        // Ignore downloads temporários deixados por cancelamentos/atualizações.
-        // Eles podem ser selecionados pela ordenação e impedir a rotação
-        // efetiva dos vídeos finais.
-        if (
-          fileInfo.get_content_type()?.startsWith("video/") &&
-          !fileInfo.get_name().includes(".tmp.")
-        ) {
-          const file = dir.get_child(fileInfo.get_name());
-          const path = file.get_path();
-          if (path)
-            videoPaths.push(path);
-        }
-      }
-      if (videoPaths.length === 0)
-        return;
-      videoPaths = videoPaths.sort();
-      const getRandomIndex = (actualIndex, videosLength) => {
-        if (videosLength <= 1)
-          return actualIndex;
-        let newIndex;
-        do
-          newIndex = Math.floor(Math.random() * videosLength);
-        while (newIndex === actualIndex);
-        return newIndex;
-      };
-      const operation = () => {
-        console.debug(`setAutoWallpaper operation, interval: ${changeWallpaperInterval} min`);
-        if (this.playing) {
-          extSettings.set_string("video-path", videoPaths[currentIndex]);
-          if (changeWallpaperMode === 0)
-            currentIndex = (currentIndex + 1) % videoPaths.length;
-          else if (changeWallpaperMode === 1)
-            currentIndex = (currentIndex - 1 + videoPaths.length) % videoPaths.length;
-          else if (changeWallpaperMode === 2)
-            currentIndex = getRandomIndex(currentIndex, videoPaths.length);
-        }
-        return true;
-      };
       if (changeWallpaperTimerId) {
         GLib.source_remove(changeWallpaperTimerId);
         changeWallpaperTimerId = null;
       }
-      if (changeWallpaper) {
-        operation();
-        changeWallpaperTimerId = GLib.timeout_add_seconds(
-          GLib.PRIORITY_DEFAULT,
-          changeWallpaperInterval * 60,
-          operation
-        );
+      const cache = GLib.build_filenamev([GLib.get_user_cache_dir(), "vesper-studio"]);
+      const stamp = `${cache}/next-video.json`;
+      if (!changeWallpaper || !changeWallpaperDirectoryPath) {
+        if (GLib.file_test(stamp, GLib.FileTest.EXISTS)) GLib.unlink(stamp);
+        return;
       }
+      const interval = changeWallpaperInterval * 60000;
+      const key = JSON.stringify([changeWallpaperDirectoryPath, interval]);
+      let due = Date.now() + interval;
+      try {
+        if (GLib.file_test(stamp, GLib.FileTest.EXISTS)) {
+          const saved = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(stamp)[1]));
+          if (saved.key === key && Number.isFinite(saved.due)) due = Math.min(saved.due, due);
+        }
+      } catch (error) { console.warn(error); }
+      const save = () => {
+        try {
+          GLib.mkdir_with_parents(cache, 0o700);
+          GLib.file_set_contents(stamp, JSON.stringify({key, due}));
+        } catch (error) { console.warn(error); }
+      };
+      const schedule = () => {
+        const seconds = Math.max(1, Math.ceil((due - Date.now()) / 1000));
+        changeWallpaperTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
+          changeWallpaperTimerId = null;
+          if (Date.now() >= due) {
+            // An expired interval stays pending until playback resumes.
+            if (!this.playing) return GLib.SOURCE_REMOVE;
+            due = Date.now() + interval;
+            save();
+            try { this.advanceWallpaper(); } catch (error) { console.warn(error); }
+          }
+          schedule();
+          return GLib.SOURCE_REMOVE;
+        });
+      };
+      save();
+      schedule();
+    }
+    advanceWallpaper() {
+      const dir = Gio.File.new_for_path(changeWallpaperDirectoryPath);
+      const children = dir.enumerate_children("standard::name,standard::type,standard::size",
+        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
+      const paths = [];
+      try {
+        let info;
+        while ((info = children.next_file(null))) {
+          const name = info.get_name();
+          if (info.get_file_type() === Gio.FileType.REGULAR && info.get_size() > 0 &&
+              !name.startsWith(".") && !name.includes(".tmp.") && /\.(mp4|mkv|webm|m4v|gif)$/i.test(name))
+            paths.push(dir.get_child(name).get_path());
+        }
+      } finally { children.close(null); }
+      if (!paths.length) return;
+      const current = extSettings.get_string("video-path");
+      const index = paths.sort().indexOf(current);
+      let next = paths[(index + 1) % paths.length];
+      if (changeWallpaperMode === 1) next = paths[index <= 0 ? paths.length - 1 : index - 1];
+      if (changeWallpaperMode === 2) {
+        const others = paths.filter(path => path !== current);
+        next = others[Math.floor(Math.random() * others.length)];
+      }
+      if (next && next !== current) extSettings.set_string("video-path", next);
     }
     get isPlaying() {
       return this.playing;

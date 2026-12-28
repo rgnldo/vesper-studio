@@ -24,6 +24,26 @@ chmod +x Vesper-0.1.0-x86_64.AppImage
 A interface abre no navegador padrão; o servidor escuta somente em loopback
 e protege alterações com validação de origem e token CSRF.
 
+### Rotação de imagens e vídeos
+
+Em **Papéis de parede**, configure **Trocar imagem** e **Trocar vídeo**
+separadamente. Salve cada seção. Para vídeos, marque a rotação, escolha
+uma pasta com pelo menos dois vídeos e ative o Live Core.
+
+- **Por intervalo:** a duração é em minutos. O GNOME soma a transição
+  à duração de cada imagem; use transição zero para um ciclo exato.
+  Um vídeo pausado troca após retomar se o prazo já tiver vencido.
+- **Somente a cada login:** a lista avança uma vez por nova sessão GNOME.
+  Fechar o Vesper, desbloquear a tela e acordar da suspensão não avançam a lista.
+  O auxiliar `~/.config/vesper-studio/login.js` é executado pelo autostart
+  `vesper-studio-rotation.desktop` e termina logo após a escolha. Voltar ao
+  intervalo nas duas seções remove essa entrada.
+
+O vídeo ativo cobre o fundo estático. Desative o Live Core para ver as imagens.
+Após atualizar o AppImage, abra-o e entre novamente na sessão para carregar
+os scripts atualizados. Cópias anteriores ficam em
+`~/.local/state/vesper-studio/backups/` por hash, nos caminhos XDG padrão.
+
 ### Tela de login (GDM)
 
 O Vesper prepara uma imagem estática do wallpaper atual, de uma imagem da

@@ -76,6 +76,10 @@ for png_size in 48 64 128 256 512; do
 done
 remove_path "$CACHE_DIR"
 remove_path "$STATE_DIR"
+remove_path "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/vesper-studio-rotation.desktop"
+for file in login.js login.json last-login; do
+  remove_path "${XDG_CONFIG_HOME:-$HOME/.config}/$APP_ID/$file"
+done
 
 # 3b) Remove a extensão Live Core embutida (acompanha o pacote; não é dado do
 # usuário). Desabilita antes, sem falhar se já não estiver ativa.
