@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.15
+
+- Fundo estático do GDM no GNOME OS e Bluefin: o Vesper personaliza o tema
+  do serviço de login compatível sem alterar `/usr` ou o alto contraste.
+- Prepare e instale a imagem novamente e reinicie o computador para aplicar.
+  O carregamento dos temas claro e escuro foi testado em ambiente isolado;
+  a exibição na tela de login real ainda precisa de confirmação.
+
 ## 0.1.14
 
 - Corrige o ícone ausente no GNOME: o AppImage agora inclui os ícones em
