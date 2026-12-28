@@ -538,7 +538,9 @@ function renderWallpaperHero() {
       placeholder.hidden = false;
       placeholderText.textContent = "Pré-visualização indisponível para este formato";
     };
-    heroImage.src = `/api/image?path=${encodeURIComponent(previewPath)}&v=${Date.now()}`;
+    const route = /\.jxl$/i.test(previewPath) ? "thumb" : "image";
+    const url = `/api/${route}?path=${encodeURIComponent(previewPath)}&v=${current.preview_version || ""}`;
+    if (heroImage.getAttribute("src") !== url) heroImage.src = url;
   } else {
     heroImage.hidden = true;
     heroImage.removeAttribute("src");
@@ -713,7 +715,7 @@ function renderLibrary() {
     const img = document.createElement("img");
     img.loading = "lazy";
     img.alt = "";
-    img.src = `/api/thumb?path=${encodeURIComponent(item.path)}&v=${item.mtime}`;
+    img.src = `/api/thumb?path=${encodeURIComponent(item.path)}&v=${item.version || item.mtime}`;
     img.onerror = () => {
       img.hidden = true;
       fallback.hidden = false;
@@ -1606,16 +1608,13 @@ async function repairLiveRendererIfNeeded(force = false) {
 function startLiveRendererMonitor() {
   if (liveRendererMonitor) return liveRendererMonitor;
   liveRendererMonitor = (async () => {
-    let lastSignature = "";
     try {
       for (let sample = 0; sample < LIVE_RENDERER_MONITOR_SAMPLES; sample += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, LIVE_RENDERER_MONITOR_DELAY));
+        if (document.hidden || !state?.live_wallpaper?.active) return;
         const health = await api("/api/live-health");
         if (!health.active) return;
-        const signature = health.renderer_signature || "";
-        const rendererChanged = Boolean(signature && lastSignature && signature !== lastSignature);
-        if (signature) lastSignature = signature;
-        if (health.renderer_needs_restart || rendererChanged) {
+        if (health.renderer_needs_restart) {
           await repairLiveRendererIfNeeded(true);
           return;
         }
@@ -1724,13 +1723,93 @@ function updateStaticToggle() {
   button.className = active ? "btn ghost" : "btn primary";
 }
 
+let gdmPage = 0;
+const GDM_PAGE_SIZE = 12;
+let gdmBusy = false;
+let preparedChoice = "";
+
+function gdmChoice() {
+  const mode = $("#gdm-source").value;
+  const live = state.live_wallpaper || {};
+  const video = mode === "video" || (mode === "auto" && live.active && live.current?.video_version);
+  const item = state.wallpaper?.library?.find(i => i.path === $("#gdm-library").value);
+  const current = state.wallpaper?.current || {};
+  const path = mode === "library" ? item?.path : video ? live.current?.video_path : current.preview_path;
+  const version = mode === "library" ? item?.version : video ? live.current?.video_version : current.preview_version;
+  const key = JSON.stringify([mode, path, version, state.gdm?.poster_url]);
+  const ready = state.gdm?.poster_exists && (mode === "prepared" || preparedChoice === key);
+  return { mode, path, version, video, key, ready };
+}
+
+function renderGdmChoices() {
+  const grid = $("#gdm-grid");
+  const library = state.wallpaper?.library || [];
+  grid.replaceChildren();
+  if ($("#gdm-source").value !== "library") return;
+  const start = gdmPage * GDM_PAGE_SIZE;
+  for (const item of library.slice(start, start + GDM_PAGE_SIZE)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.path = item.path;
+    button.title = `${item.name} — ${item.folder}`;
+    const img = new Image();
+    img.alt = item.name;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.src = `/api/thumb?path=${encodeURIComponent(item.path)}&v=${item.version || item.mtime}`;
+    button.append(img);
+    button.onclick = () => {
+      $("#gdm-library").value = item.path;
+      updateGdmPreview();
+    };
+    grid.append(button);
+  }
+  $("#gdm-prev").hidden = gdmPage === 0;
+  $("#gdm-more").hidden = start + GDM_PAGE_SIZE >= library.length;
+}
+
+function updateGdmPreview() {
+  const {mode, path, version, video, ready} = gdmChoice();
+  const gdm = state.gdm || {};
+  const poster = $("#gdm-poster");
+  const library = mode === "library";
+  $("#gdm-library-wrap").hidden = $("#gdm-choices").hidden = !library;
+  $("#gdm-commands-wrap").hidden = true;
+  $("#gdm-note").textContent = ready ? "Confira o JPEG antes de instalar." : "Prepare a imagem selecionada para conferir o JPEG antes de instalar.";
+  for (const button of $$("#gdm-grid button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.path === path));
+  }
+  const available = mode !== "prepared" && path && version;
+  $("#btn-gdm-generate").disabled = gdmBusy || !available;
+  $("#btn-gdm-install").disabled = true;
+  $("#gdm-status").textContent = ready ? (gdm.installed ? "Instalado" : "Imagem pronta") : "Prévia";
+  $("#gdm-source-label").textContent = mode === "prepared" ? "Último JPEG preparado para instalação"
+    : available ? `${video ? "Quadro do vídeo" : "Imagem"}: ${path.split("/").pop()}` : "Escolha uma fonte disponível.";
+  const url = ready ? gdm.poster_url : available
+    ? `/api/${video ? "video-thumb" : "thumb"}?path=${encodeURIComponent(path)}&v=${version}` : "";
+  if (url && poster.getAttribute("src") === url && !poster.hidden) {
+    $("#btn-gdm-install").disabled = gdmBusy || !ready || !poster.naturalWidth;
+    return;
+  }
+  poster.hidden = !url;
+  $("#gdm-poster-placeholder").hidden = !!url;
+  $("#gdm-poster-placeholder-text").textContent = "Nenhuma imagem disponível";
+  poster.onload = () => {
+    $("#btn-gdm-install").disabled = gdmBusy || !gdmChoice().ready;
+  };
+  poster.onerror = () => {
+    poster.hidden = true;
+    $("#gdm-poster-placeholder").hidden = false;
+    $("#gdm-poster-placeholder-text").textContent = "Prévia indisponível";
+    $("#btn-gdm-install").disabled = true;
+  };
+  if (url) poster.src = url;
+  else poster.removeAttribute("src");
+}
+
 function renderGdm() {
   const gdm = state.gdm || {};
-  const status = $("#gdm-status");
-  const poster = $("#gdm-poster");
-  const placeholderText = $("#gdm-poster-placeholder-text");
   const note = $("#gdm-note");
-  const sourceLabel = $("#gdm-source-label");
   const librarySelect = $("#gdm-library");
   const chosen = librarySelect.value;
   librarySelect.replaceChildren();
@@ -1741,31 +1820,25 @@ function renderGdm() {
     librarySelect.append(option);
   }
   if ([...librarySelect.options].some(option => option.value === chosen)) librarySelect.value = chosen;
-  $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
-  if (!status) return;
-  status.textContent = gdm.installed
-    ? (gdm.overlay ? "Tema instalado" : "Snippet instalado")
-    : gdm.poster_exists
-      ? "Imagem pronta"
-      : "Sem imagem";
-  poster.hidden = !gdm.poster_exists;
-  $("#btn-gdm-install").disabled = !gdm.poster_exists;
-  poster.src = gdm.poster_exists ? gdm.poster_url : "";
-  if (placeholderText) {
-    placeholderText.textContent = gdm.poster_exists
-      ? "Quadro gerado"
-      : "Nenhum quadro gerado";
-  }
-  const lw = (state.live_wallpaper || {}).current || {};
-  if (sourceLabel) {
-    sourceLabel.textContent = lw.video_name
-      ? `Vídeo atual: ${lw.video_name}. Somente um quadro estático será usado.`
-      : "Escolha a fonte acima; o GDM receberá uma imagem estática.";
-  }
+  $("#gdm-source option[value=prepared]").disabled = !gdm.poster_exists;
+  gdmPage = Math.max(0, Math.floor(librarySelect.selectedIndex / GDM_PAGE_SIZE));
+  renderGdmChoices();
+  updateGdmPreview();
   if (note) {
     note.textContent = gdm.overlay
       ? "Tema exclusivo do GDM. Após instalar, reinicie o computador quando for conveniente. O alto contraste permanece original."
       : "Modo dconf: o tema do GDM pode ignorar o fundo. A instalação requer autorização.";
+  }
+}
+
+function setGdmBusy(busy) {
+  gdmBusy = busy;
+  for (const el of $$("#gdm-card select, #gdm-card button")) el.disabled = busy;
+  if (!busy) {
+    const note = $("#gdm-note");
+    const message = note.textContent;
+    updateGdmPreview();
+    note.textContent = message;
   }
 }
 
@@ -1774,16 +1847,19 @@ async function generateGdmPoster() {
   const wrap = $("#gdm-commands-wrap");
   const commands = $("#gdm-commands");
   const note = $("#gdm-note");
-  if (!button) return;
-  button.disabled = true;
+  if (!button || gdmBusy) return;
+  const {mode: source, path, version} = gdmChoice();
+  setGdmBusy(true);
   button.textContent = "Gerando…";
   try {
-    const source = $("#gdm-source").value;
     const result = await api("/api/wallpaper/gdm-poster", {
-      method: "POST", body: { source, path: source === "library" ? $("#gdm-library").value : undefined },
+      method: "POST", body: { source, path, expected_path: path, version },
     });
     state = result.state;
+    preparedChoice = JSON.stringify([source, path, version, state.gdm.poster_url]);
     renderGdm();
+    setGdmBusy(false);
+    if (!gdmChoice().ready) return;
     if (result.commands?.length) {
       if (wrap) wrap.hidden = false;
       if (commands) commands.textContent = result.commands.join("\n");
@@ -1794,7 +1870,7 @@ async function generateGdmPoster() {
   } catch (error) {
     if (note) note.textContent = error?.message || "Falha ao gerar o quadro do GDM.";
   } finally {
-    button.disabled = false;
+    if (gdmBusy) setGdmBusy(false);
     button.textContent = "Preparar imagem do GDM";
   }
 }
@@ -1802,10 +1878,11 @@ async function generateGdmPoster() {
 async function installGdmPoster() {
   const button = $("#btn-gdm-install");
   const note = $("#gdm-note");
-  button.disabled = true;
+  if (gdmBusy || !gdmChoice().ready) return;
+  setGdmBusy(true);
   button.textContent = "Aguardando autorização…";
   try {
-    const result = await api("/api/wallpaper/gdm-install", { method: "POST", body: {} });
+    const result = await api("/api/wallpaper/gdm-install", { method: "POST", body: {poster_url: state.gdm.poster_url} });
     state = result.state;
     renderGdm();
     if (note) note.textContent = result.message;
@@ -1813,7 +1890,7 @@ async function installGdmPoster() {
   } catch (error) {
     if (note) note.textContent = error?.message || "Não foi possível instalar no GDM.";
   } finally {
-    button.disabled = false;
+    setGdmBusy(false);
     button.textContent = "Instalar no GDM (pedir senha)";
   }
 }
@@ -1992,8 +2069,25 @@ function bindEvents() {
   });
   $("#btn-gdm-generate").addEventListener("click", generateGdmPoster);
   $("#btn-gdm-install").addEventListener("click", installGdmPoster);
-  $("#gdm-source").addEventListener("change", () => {
-    $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
+  $("#gdm-source").addEventListener("change", renderGdm);
+  $("#gdm-library").addEventListener("change", () => {
+    const selected = $("#gdm-library").selectedIndex;
+    const page = Math.floor(selected / GDM_PAGE_SIZE);
+    if (page !== gdmPage) {
+      gdmPage = page;
+      renderGdmChoices();
+    }
+    updateGdmPreview();
+  });
+  $("#gdm-prev").addEventListener("click", () => {
+    gdmPage = Math.max(0, gdmPage - 1);
+    renderGdmChoices();
+    updateGdmPreview();
+  });
+  $("#gdm-more").addEventListener("click", () => {
+    gdmPage++;
+    renderGdmChoices();
+    updateGdmPreview();
   });
   $("#btn-lw-save").addEventListener("click", () => {
     liveWallpaperAction(readLiveSettings());

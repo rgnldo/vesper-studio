@@ -219,6 +219,7 @@ HANABI_RENDER_DEFAULTS = {
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CSRF_TOKEN = secrets.token_urlsafe(32)
 THUMB_LOCK = threading.Lock()
+VIDEO_THUMB_LOCK = threading.Lock()
 MUTATION_LOCK = threading.RLock()
 
 
@@ -1197,6 +1198,7 @@ def scan_library() -> dict:
                         "folder": folder,
                         "size": stat.st_size,
                         "mtime": int(stat.st_mtime),
+                        "version": str(stat.st_mtime_ns),
                     }
                 )
     items.sort(key=lambda item: (item["folder"].casefold(), item["name"].casefold()))
@@ -1216,7 +1218,8 @@ def wallpaper_state() -> dict:
     picture_options = gsettings_get_string("org.gnome.desktop.background", "picture-options") or "zoom"
 
     rotation = parse_rotation_xml(ROTATION_XML)
-    current_path = uri_to_path(picture_uri)
+    dark = gsettings_get_string("org.gnome.desktop.interface", "color-scheme") == "prefer-dark"
+    current_path = uri_to_path(picture_uri_dark if dark and picture_uri_dark else picture_uri)
     current_key = path_key(current_path) if current_path else None
     rotation_key = path_key(ROTATION_XML)
     is_rotation_active = current_key == rotation_key
@@ -1245,6 +1248,15 @@ def wallpaper_state() -> dict:
                 preview_path = str(candidate)
     elif is_bluefin_default:
         kind = "bluefin-default"
+        if current_path.suffix.lower() == ".xml":
+            slideshow = parse_rotation_xml(current_path)
+            index = rotation_active_index(slideshow)
+            if index is not None:
+                frame = safe_image_file(slideshow["items"][index]["file"])
+                if frame:
+                    preview_path = str(frame)
+        elif safe_image_file(str(current_path)):
+            preview_path = str(current_path)
     elif current_path is not None and current_path.is_file() and current_path.suffix.lower() in IMAGE_EXTS:
         kind = "single"
         preview_path = str(current_path)
@@ -1258,6 +1270,7 @@ def wallpaper_state() -> dict:
             "kind": kind,
             "path": current_key,
             "preview_path": preview_path,
+            "preview_version": media_version(preview_path),
             "is_rotation_active": is_rotation_active,
             "is_bluefin_default": is_bluefin_default,
         },
@@ -1582,6 +1595,13 @@ mv -fT "$tmp/unit" {GDM_DROPIN}
 """
 
 
+def media_version(path):
+    try:
+        return str(Path(path).stat().st_mtime_ns) if path else ""
+    except OSError:
+        return ""
+
+
 def gdm_state() -> dict:
     """Estado da personalização da tela de login.
 
@@ -1618,7 +1638,7 @@ def gdm_state() -> dict:
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "poster_path": str(GDM_POSTER),
         "poster_exists": GDM_POSTER.is_file(),
-        "poster_url": "/api/wallpaper/gdm-poster/image" if GDM_POSTER.is_file() else "",
+        "poster_url": f"/api/wallpaper/gdm-poster/image?v={media_version(GDM_POSTER)}" if GDM_POSTER.is_file() else "",
         "system_poster_path": str(system_image),
         "snippet_path": str(STATE_DIR / "gdm" / GDM_SNIPPET_NAME),
         "snippet_installed": snippet_installed,
@@ -1676,37 +1696,42 @@ def gdm_generate_poster(payload: dict) -> dict:
             raise AppError("Imagem fora da biblioteca configurada.", 400)
         source = Path(selected)
     if mode in ("auto", "video"):
-        video_path = (live_wallpaper_state().get("current") or {}).get("video_path") or ""
+        live = live_wallpaper_state()
+        video_path = (live.get("current") or {}).get("video_path") or ""
+        if mode == "auto" and (not live.get("active") or not media_version(video_path)):
+            video_path = ""
         candidate = Path(video_path) if video_path else None
         if candidate and candidate.is_file() and candidate.suffix.lower() in VIDEO_EXTS and within_root(candidate, HOME):
             source, is_video = candidate, True
     if source is None and mode in ("auto", "wallpaper"):
         current = wallpaper_state().get("current") or {}
         preview = current.get("preview_path")
-        candidate = Path(preview) if preview else None
-        if candidate and candidate.is_file() and candidate.suffix.lower() in IMAGE_EXTS and within_root(candidate, HOME):
-            source = candidate
+        source = safe_image_file(preview)
     if source is None:
         raise AppError(
             "Nenhum vídeo ativo ou imagem de fundo para gerar o quadro do GDM.",
             409,
         )
+    if payload.get("expected_path", str(source)) != str(source) or (
+        payload.get("version") and payload["version"] != media_version(source)
+    ):
+        raise AppError("O fundo mudou. Atualize a prévia antes de continuar.", 409)
     GDM_POSTER.parent.mkdir(parents=True, exist_ok=True)
     # O ffmpeg deduz o formato pela extensão: o temporário precisa terminar
     # em .jpg, senão a extração falha silenciosamente.
     temporary = GDM_POSTER.with_name(f".{GDM_POSTER.stem}.{os.getpid()}.jpg")
     try:
-        if is_video:
+        if is_video or source.suffix.lower() == ".jxl":
             ffmpeg = shutil.which("ffmpeg")
             if not ffmpeg:
                 raise AppError("ffmpeg não encontrado para extrair o quadro do vídeo.", 500)
             command = [
                 ffmpeg, "-v", "error", "-threads", "1",
-                "-ss", "1", "-i", str(source),
+                "-ss", "1" if is_video else "0", "-i", str(source),
                 "-frames:v", "1", "-q:v", "3", "-y", str(temporary),
             ]
             res = subprocess.run(command, capture_output=True, timeout=60, check=False)
-            if res.returncode != 0 or not temporary.is_file():
+            if is_video and (res.returncode != 0 or not temporary.is_file() or not temporary.stat().st_size):
                 # Vídeos curtos podem não ter quadro em 1 s; usa o início.
                 command[command.index("-ss") + 1] = "0"
                 res = subprocess.run(command, capture_output=True, timeout=60, check=False)
@@ -1714,8 +1739,8 @@ def gdm_generate_poster(payload: dict) -> dict:
                 raise AppError("Não foi possível extrair um quadro do vídeo.", 500)
         else:
             from PIL import Image, ImageOps
-            with Image.open(source) as image:
-                image = ImageOps.exif_transpose(image).convert("RGB")
+            with THUMB_LOCK, Image.open(source) as image:
+                image = wallpaper_rgb(ImageOps.exif_transpose(image))
                 image.save(temporary, "JPEG", quality=90)
             if not temporary.is_file():
                 raise AppError("Não foi possível processar a imagem.", 500)
@@ -2160,6 +2185,43 @@ def livecore_install_extension() -> bool:
     return True
 
 
+# Apenas versões distribuídas sem alterações locais, com o mesmo schema.
+LIVECORE_PREVIOUS = {
+    "2a5e646972f9a9996ecd12a70cadbe4b1952dac5a0cdeeb3e4082886145757a9",
+    "5d45d5947789e66f96a330d4d0672715067ab1e913be5cd868210c69437bbfdc",
+    "5326727fb8d427141fb06245d1eac369ac6090138051a6d5a9a258027d08314e",
+}
+
+
+def livecore_update_script() -> bool:
+    target = HANABI_DIR / "extension.js"
+    source = LIVECORE_BUNDLE_DIR / "extension.js"
+    if DRY_RUN or target.is_symlink() or HANABI_DIR.is_symlink() or not source.is_file():
+        return False
+    try:
+        original = target.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        if digest not in LIVECORE_PREVIOUS or original == source.read_bytes():
+            return False
+        backup = STATE_DIR / "backups" / digest / "extension.js"
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        if not backup.exists():
+            with backup.open("xb") as stream:
+                stream.write(original)
+        if backup.read_bytes() != original:
+            return False
+        with tempfile.TemporaryDirectory(dir=HANABI_DIR) as staging:
+            candidate = Path(staging) / "extension.js"
+            shutil.copyfile(source, candidate)
+            if target.read_bytes() != original:
+                return False
+            os.replace(candidate, target)
+        return True
+    except OSError as exc:
+        print(f"Live Core: atualização adiada: {exc}", file=sys.stderr)
+        return False
+
+
 def livecore_ensure_installed() -> None:
     """Instala a extensão embutida se ela ainda não estiver no sistema."""
     if hanabi_installed():
@@ -2447,6 +2509,7 @@ def live_wallpaper_state() -> dict:
         "paused": bool(active and playing is False),
         "current": {
             "video_path": video_path,
+            "video_version": media_version(video_path),
             "video_name": Path(video_path).name if video_path else "",
             "mute": gsettings_get_bool(HANABI_SCHEMA, "mute") if available else False,
             "volume": gsettings_get_int(HANABI_SCHEMA, "volume") if available else 50,
@@ -2521,12 +2584,14 @@ def hanabi_wait_for_renderer(timeout: float = 8.0) -> bool:
     return False
 
 
-def hanabi_renderer_health() -> dict:
+def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
     """Retorna uma leitura leve para detectar processos presos ou reinícios em ciclo."""
     installed = hanabi_installed()
     loaded = hanabi_loaded_by_shell()
     available = installed and hanabi_schema_available()
-    enabled = installed and loaded and HANABI_UUID in shell_enabled_extensions()
+    enabled = installed and loaded and HANABI_UUID in (
+        enabled_extensions if enabled_extensions is not None else shell_enabled_extensions()
+    )
     video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
     active = enabled and bool(video_path)
     pids = hanabi_renderer_pids() if enabled else []
@@ -2557,6 +2622,7 @@ def hanabi_renderer_health() -> dict:
 
 
 WATCHDOG_INTERVAL = 5.0
+WATCHDOG_IDLE_INTERVAL = 30.0
 WATCHDOG_BAD_LIMIT = 2
 WATCHDOG_COOLDOWN = 30.0
 # Depois de retomar da suspensão, a extensão reinicia o renderer sozinha em
@@ -2570,6 +2636,15 @@ def _suspend_gap() -> float:
         return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
     except (AttributeError, OSError):
         return 0.0
+
+
+def greeter_or_screen_saver_active() -> bool:
+    result = run_cmd([
+        "gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver",
+        "--object-path", "/org/gnome/ScreenSaver", "--method", "org.gnome.ScreenSaver.GetActive",
+    ], check=False, timeout=3)
+    # Se o estado da tela for desconhecido, evite religar o vídeo por engano.
+    return result.returncode != 0 or "false" not in result.stdout
 
 
 def live_watchdog_loop(stop_event: threading.Event) -> None:
@@ -2590,9 +2665,16 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
     last_signature = ""
     resume_grace_until = 0.0
     resume_signature = ""
-    while not stop_event.wait(WATCHDOG_INTERVAL):
+    interval = WATCHDOG_INTERVAL
+    while not stop_event.wait(interval):
+        interval = WATCHDOG_IDLE_INTERVAL
         try:
-            health = hanabi_renderer_health()
+            extensions = shell_enabled_extensions() if hanabi_installed() else []
+            if HANABI_UUID not in extensions:
+                bad_checks = 0
+                last_signature = ""
+                continue
+            health = hanabi_renderer_health(enabled_extensions=extensions)
         except Exception:
             continue
         now = time.monotonic()
@@ -2603,6 +2685,7 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
             bad_checks = 0
             last_signature = ""
             continue
+        interval = WATCHDOG_INTERVAL
         processes = int(health.get("renderer_processes") or 0)
         playing = health.get("playing")
         signature = str(health.get("renderer_signature") or "")
@@ -2619,12 +2702,14 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
                 last_signature = signature
             continue
 
-        show_on_lock = True
-        try:
-            if hanabi_schema_available():
-                show_on_lock = gsettings_get_bool(HANABI_SCHEMA, "show-on-lock-screen")
-        except Exception:
-            pass
+        if processes == 0:
+            try:
+                if greeter_or_screen_saver_active():
+                    interval = WATCHDOG_IDLE_INTERVAL
+                    bad_checks = 0
+                    continue
+            except Exception:
+                continue
 
         # Fim da carência de retomada: o processo ainda é o mesmo de antes da
         # suspensão (a extensão não conseguiu renová-lo)?
@@ -2640,14 +2725,16 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
             resume_grace_until = 0.0
             resume_signature = ""
 
-        problematic = processes > 1 or (processes == 0 and show_on_lock) or resumed_stale
+        # A extensão pode estar aguardando o backoff de um decoder com falha.
+        problematic = processes != 1 or resumed_stale
         if not problematic:
             bad_checks = 0
             if processes == 1 and playing is not False:
                 last_signature = signature
             continue
         bad_checks += 1
-        if not resumed_stale and bad_checks < WATCHDOG_BAD_LIMIT:
+        limit = 14 if processes == 0 else WATCHDOG_BAD_LIMIT
+        if not resumed_stale and bad_checks < limit:
             continue
         if now - last_repair < WATCHDOG_COOLDOWN:
             continue
@@ -2909,7 +2996,19 @@ def apply_live_wallpaper(payload: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def wallpaper_rgb(image):
+    from PIL import Image
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (13, 23, 42))
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return image.convert("RGB")
+
+
 def build_thumbnail(source: Path) -> Path | None:
+    if source.suffix.lower() == ".jxl":
+        return build_video_thumbnail(source)
     try:
         stat = source.stat()
     except OSError:
@@ -2937,12 +3036,7 @@ def build_thumbnail(source: Path) -> Path | None:
                 with Image.open(source) as image:
                     image = ImageOps.exif_transpose(image)
                     image.thumbnail((520, 360), Image.Resampling.LANCZOS)
-                    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
-                        rgba = image.convert("RGBA")
-                        thumb_image = Image.new("RGB", rgba.size, (13, 23, 42))
-                        thumb_image.paste(rgba, mask=rgba.getchannel("A"))
-                    else:
-                        thumb_image = image.convert("RGB")
+                    thumb_image = wallpaper_rgb(image)
                     temporary = THUMB_CACHE / f".{key}.{os.getpid()}.{threading.get_ident()}.tmp"
                     try:
                         thumb_image.save(temporary, "JPEG", quality=82, optimize=True, progressive=True)
@@ -2962,6 +3056,11 @@ def build_thumbnail(source: Path) -> Path | None:
 
 def build_video_thumbnail(source: Path) -> Path | None:
     """Gera (com ffmpeg) e cacheia um quadro do vídeo para a biblioteca."""
+    with VIDEO_THUMB_LOCK:
+        return _extract_video_thumbnail(source)
+
+
+def _extract_video_thumbnail(source: Path) -> Path | None:
     try:
         stat = source.stat()
     except OSError:
@@ -2988,8 +3087,9 @@ def build_video_thumbnail(source: Path) -> Path | None:
         "error",
         "-threads",
         "1",
+        "-filter_threads", "1",
         "-ss",
-        "1",
+        "0" if source.suffix.lower() == ".jxl" else "1",
         "-i",
         str(source),
         "-frames:v",
@@ -3293,6 +3393,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 elif route == "/api/wallpaper/gdm-poster":
                     result = gdm_generate_poster(payload)
                 elif route == "/api/wallpaper/gdm-install":
+                    if payload.get("poster_url") != gdm_state()["poster_url"]:
+                        raise AppError("Quadro alterado. Prepare a imagem novamente.", 409)
                     result = gdm_install()
                 elif route == "/api/wallpaper/import-folder":
                     result = import_wallpaper_folder(payload)
@@ -3332,6 +3434,8 @@ def main() -> int:
     # Garante que a extensão Live Core embutida esteja instalada no usuário.
     if not hanabi_installed():
         livecore_install_extension()
+    elif livecore_update_script():
+        print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
 
     watchdog_stop = threading.Event()
     threading.Thread(

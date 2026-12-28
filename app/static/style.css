@@ -1773,9 +1773,17 @@ input[type="number"] {
   margin-top: 14px;
 }
 .gdm-preview {
-  min-height: 190px;
-  max-height: 260px;
+  min-height: 0;
+  aspect-ratio: 16/9;
+  align-self: start;
+  width: 100%;
 }
+#gdm-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(92px,1fr)); gap: 8px; max-height: 230px; overflow: auto; padding: 4px; }
+#gdm-grid button { padding: 0; background: transparent; color: inherit; border: 0; cursor: pointer; border-radius: 6px; overflow: hidden; aspect-ratio: 16/9; }
+#gdm-grid button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+#gdm-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gdm-controls, .gdm-controls select { min-width: 0; max-width: 100%; }
+#gdm-source-label { overflow-wrap: anywhere; }
 .gdm-controls {
   display: flex;
   flex-direction: column;

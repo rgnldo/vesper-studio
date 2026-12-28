@@ -331,7 +331,7 @@
 
           <div class="gdm-body">
             <div class="hero-media gdm-preview" id="gdm-preview-media">
-              <img id="gdm-poster" alt="Quadro preparado para o GDM" hidden>
+              <img id="gdm-poster" loading="lazy" decoding="async" alt="Prévia da imagem selecionada" hidden>
               <div class="hero-placeholder" id="gdm-poster-placeholder">
                 <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a5 5 0 0 1-5-5 5 5 0 0 1 5-5 5 5 0 0 1 5 5 5 5 0 0 1-5 5Zm0-8a3 3 0 1 0 3 3 3 3 0 0 0-3-3Z"/></svg>
                 <span id="gdm-poster-placeholder-text">Nenhum quadro gerado</span>
@@ -345,6 +345,7 @@
                   <option value="video">Quadro do vídeo atual</option>
                   <option value="wallpaper">Wallpaper atual</option>
                   <option value="library">Imagem da biblioteca</option>
+                  <option value="prepared">Última imagem preparada</option>
                 </select>
               </label>
               <label class="field field-inline" id="gdm-library-wrap" hidden>
@@ -352,6 +353,11 @@
                 <select id="gdm-library"></select>
               </label>
               <p class="hint" id="gdm-source-label">—</p>
+              <div id="gdm-choices" hidden>
+                <div id="gdm-grid" role="group" aria-label="Escolher imagem do GDM"></div>
+                <button type="button" class="btn ghost" id="gdm-prev">Anteriores</button>
+                <button type="button" class="btn ghost" id="gdm-more">Próximas</button>
+              </div>
               <div class="action-buttons">
                  <button type="button" class="btn primary" id="btn-gdm-generate">Preparar imagem do GDM</button>
                  <button type="button" class="btn ghost" id="btn-gdm-install" title="Solicitar autorização do administrador pelo polkit">Instalar no GDM (pedir senha)</button>

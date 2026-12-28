@@ -98,6 +98,28 @@ class GdmPosterTests(unittest.TestCase):
         self.assertIn(server.GDM_SYSTEM_POSTER.as_uri(),
                       (self.work / "state/gdm" / server.GDM_SNIPPET_NAME).read_text())
 
+    def test_auto_ignores_inactive_video_and_rejects_stale_preview(self):
+        from PIL import Image
+        image = self.work / "photo.png"
+        Image.new("RGBA", (32, 16), (255, 0, 0, 0)).save(image)
+        video = self.work / "old.mp4"
+        video.write_bytes(b"unused")
+        with patch.object(server, "HOME", self.work), \
+             patch.object(server, "ALLOWED_IMAGE_ROOTS", [self.work]), \
+             patch.object(server, "THUMB_CACHE", self.work / "thumbs"), \
+             patch.object(server, "live_wallpaper_state", return_value={
+                 "active": False, "current": {"video_path": str(video)}}), \
+             patch.object(server, "wallpaper_state", return_value={
+                 "current": {"preview_path": str(image)}}):
+            with self.assertRaisesRegex(server.AppError, "fundo mudou"):
+                server.gdm_generate_poster({"source": "auto", "version": "old"})
+            self.assertFalse(server.GDM_POSTER.exists())
+            result = server.gdm_generate_poster({"expected_path": str(image)})
+            self.assertFalse(result["is_video"])
+            self.assertIn("?v=", result["state"]["gdm"]["poster_url"])
+            with Image.open(server.GDM_POSTER) as poster, Image.open(server.build_thumbnail(image)) as thumb:
+                self.assertEqual(poster.getpixel((0, 0)), thumb.getpixel((0, 0)))
+
     def test_library_selection_and_unlisted_file_rejected(self):
         from PIL import Image
         image = self.work / "library.png"

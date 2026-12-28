@@ -1902,7 +1902,9 @@ var HanabiExtension = class extends Extension {
   // Renderer subprocess and its relaunch timeout.
   currentProcess = null;
   launchRendererTimeoutId = 0;
+  startupTimeoutId = 0;
   reloadTime = RENDERER_RELOAD_DELAY_MS;
+  rapidExits = 0;
   rendererSuspended = false;
   // Signal connections and the monitors-changed timeout, cleaned up in disable().
   signalConnections = [];
@@ -1939,7 +1941,7 @@ var HanabiExtension = class extends Extension {
       const startupCompleteId = Main5.layoutManager.connect(
         "startup-complete",
         () => {
-          GLib8.timeout_add(
+          this.startupTimeoutId = GLib8.timeout_add(
             GLib8.PRIORITY_DEFAULT,
             this.settings.get_int("startup-delay"),
             () => {
@@ -1951,7 +1953,7 @@ var HanabiExtension = class extends Extension {
       );
       this.signalConnections.push([Main5.layoutManager, startupCompleteId]);
     } else {
-      GLib8.timeout_add(
+      this.startupTimeoutId = GLib8.timeout_add(
         GLib8.PRIORITY_DEFAULT,
         this.settings.get_int("startup-delay"),
         () => {
@@ -1962,6 +1964,8 @@ var HanabiExtension = class extends Extension {
     }
   }
   innerEnable() {
+    this.startupTimeoutId = 0;
+    if (!this.settings) return;
     logger7.debug("Activating overrides and starting renderer");
     this.shellOverride.enable();
     this.windowManager.enable();
@@ -2107,6 +2111,10 @@ var HanabiExtension = class extends Extension {
     }
   }
   restartRendererAfterResume() {
+    if (Main5.sessionMode.currentMode === "unlock-dialog" && !this.settings?.get_boolean("show-on-lock-screen")) {
+      this.suspendRenderer();
+      return;
+    }
     if (!this.isEnabled || this.rendererSuspended || !this.settings)
       return;
     if (this.resumeTimeoutId)
@@ -2159,7 +2167,7 @@ var HanabiExtension = class extends Extension {
     this.launchRenderer();
   }
   launchRenderer() {
-    if (!this.settings)
+    if (!this.settings || !this.isEnabled || this.rendererSuspended)
       return;
     const videoPath = this.settings.get_string("video-path");
     if (videoPath === "")
@@ -2177,6 +2185,7 @@ var HanabiExtension = class extends Extension {
     this.currentProcess = new WaylandSubprocess();
     this.currentProcess.setCwd(GLib8.get_home_dir());
     this.currentProcess.spawn(argv);
+    const startedAt = GLib8.get_monotonic_time();
     this.windowManager.setWaylandClient(this.currentProcess);
     this.currentProcess.subprocess.wait_async(null, (obj, res) => {
       obj.wait_finish(res);
@@ -2189,6 +2198,11 @@ var HanabiExtension = class extends Extension {
       } else {
         this.reloadTime = RENDERER_RELOAD_DELAY_ON_ERROR_MS;
       }
+      // A faulty decoder can exit immediately, even with status 0.
+      const shortRun = GLib8.get_monotonic_time() - startedAt < 5e6;
+      this.rapidExits = shortRun && !this.rendererSuspended ? Math.min(7, this.rapidExits + 1) : 0;
+      if (this.rapidExits >= 2)
+        this.reloadTime = Math.min(60000, RENDERER_RELOAD_DELAY_ON_ERROR_MS * 2 ** (this.rapidExits - 2));
       this.currentProcess = null;
       this.windowManager?.setWaylandClient(null);
       if (this.isEnabled && !this.rendererSuspended) {
@@ -2209,6 +2223,11 @@ var HanabiExtension = class extends Extension {
   }
   disable() {
     logger7.debug("Disabling");
+    this.isEnabled = false;
+    if (this.startupTimeoutId) {
+      GLib8.source_remove(this.startupTimeoutId);
+      this.startupTimeoutId = 0;
+    }
     this.killCurrentProcess();
     this.rendererSuspended = false;
     this.cancelResumeRestart();
@@ -2239,7 +2258,6 @@ var HanabiExtension = class extends Extension {
       GLib8.source_remove(this.monitorsChangedTimeoutId);
       this.monitorsChangedTimeoutId = 0;
     }
-    this.isEnabled = false;
   }
   killCurrentProcess() {
     if (this.launchRendererTimeoutId) {

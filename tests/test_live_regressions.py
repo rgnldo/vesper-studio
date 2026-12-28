@@ -2,6 +2,9 @@
 from contextlib import ExitStack
 from pathlib import Path
 import sys
+import hashlib
+import tempfile
+from unittest.mock import Mock
 import unittest
 from unittest.mock import patch
 
@@ -23,6 +26,35 @@ class LiveRegressionTests(unittest.TestCase):
         self.write = self.stack.enter_context(patch.object(server, "gsettings_set_variant"))
         self.write_string = self.stack.enter_context(patch.object(server, "gsettings_set_string"))
         self.command = self.stack.enter_context(patch.object(server, "run_cmd"))
+
+    def test_watchdog_idle_and_blank(self):
+        for extensions in ([], [server.HANABI_UUID]):
+            stop = Mock()
+            stop.wait.side_effect = [False, False, False, True]
+            with patch.object(server, "shell_enabled_extensions", return_value=extensions), \
+                 patch.object(server, "hanabi_renderer_health", return_value={
+                     "active": True, "renderer_processes": 0}) as health, \
+                 patch.object(server, "greeter_or_screen_saver_active", return_value=True), \
+                 patch.object(server, "hanabi_restart_renderer") as restart:
+                server.live_watchdog_loop(stop)
+                self.assertEqual(health.called, bool(extensions))
+                restart.assert_not_called()
+                stop.wait.assert_called_with(server.WATCHDOG_IDLE_INTERVAL)
+
+    def test_livecore_upgrade_preserves_custom_and_backs_up_known(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(server, "HANABI_DIR", Path(tmp)), \
+             patch.object(server, "STATE_DIR", Path(tmp)), \
+             patch.object(server, "DRY_RUN", False):
+            script = Path(tmp) / "extension.js"
+            script.write_bytes(b"previous")
+            self.assertFalse(server.livecore_update_script())
+            digest = hashlib.sha256(b"previous").hexdigest()
+            with patch.object(server, "LIVECORE_PREVIOUS", {digest}):
+                self.assertTrue(server.livecore_update_script())
+                self.assertFalse(server.livecore_update_script())
+            self.assertEqual((Path(tmp) / "backups" / digest / "extension.js").read_bytes(), b"previous")
+            self.assertEqual(script.read_bytes(), (server.LIVECORE_BUNDLE_DIR / "extension.js").read_bytes())
 
     def test_empty_directory_with_rotation_disabled_is_allowed(self):
         server.apply_live_wallpaper({
