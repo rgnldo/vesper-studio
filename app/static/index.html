@@ -324,7 +324,7 @@
           <div class="card-head">
             <div>
               <h3>Tela de login (GDM)</h3>
-              <p>Escolha uma imagem ou extraia um quadro do vídeo atual. <strong>O GDM não reproduz vídeo</strong>; para animação, use “Mostrar na tela de bloqueio” acima. A aparência do login depende do tema e da versão do GNOME: o snippet dconf pode não alterar o fundo do greeter.</p>
+              <p>Escolha uma imagem ou extraia um quadro do vídeo atual. <strong>O GDM não reproduz vídeo</strong>. A imagem ficará visível para todos antes do login.</p>
             </div>
             <span class="pill" id="gdm-status">—</span>
           </div>
@@ -354,10 +354,10 @@
               <p class="hint" id="gdm-source-label">—</p>
               <div class="action-buttons">
                  <button type="button" class="btn primary" id="btn-gdm-generate">Preparar imagem do GDM</button>
-                 <button type="button" class="btn ghost" id="btn-gdm-install" title="Solicitar autorização do administrador pelo polkit para instalar a imagem e o snippet">Instalar no GDM (pedir senha)</button>
+                 <button type="button" class="btn ghost" id="btn-gdm-install" title="Solicitar autorização do administrador pelo polkit">Instalar no GDM (pedir senha)</button>
               </div>
               <div id="gdm-commands-wrap" hidden>
-                <p class="hint">Para disponibilizar a imagem ao usuário gdm e atualizar o dconf, execute:</p>
+                <p class="hint">Alternativa manual à instalação pelo botão:</p>
                 <pre class="gdm-commands" id="gdm-commands"></pre>
               </div>
               <p class="hint" id="gdm-note">—</p>

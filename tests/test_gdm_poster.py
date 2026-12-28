@@ -2,6 +2,8 @@
 from contextlib import ExitStack
 from pathlib import Path
 import subprocess
+import os
+import shutil
 import sys
 import unittest
 from unittest.mock import patch
@@ -19,11 +21,43 @@ class GdmPosterTests(unittest.TestCase):
         self.stack.enter_context(patch.object(server, "GDM_POSTER", self.work / "poster.jpg"))
         self.stack.enter_context(patch.object(server, "STATE_DIR", self.work / "state"))
         self.stack.enter_context(patch.object(server, "DRY_RUN", False))
+        self.stack.enter_context(patch.object(server, "GDM_SESSION", self.work / "session"))
         self.stack.enter_context(patch.object(server, "GDM_DCONF_DIR", self.work / "dconf.d"))
         self.stack.enter_context(patch.object(
             server, "build_state", side_effect=lambda: {"gdm": server.gdm_state()}))
         # Nunca aplicar de verdade nos testes.
         self.stack.enter_context(patch.object(server.os, "access", lambda *a, **k: False))
+
+    @unittest.skipUnless(server.GDM_THEME.exists() and shutil.which("gjs") and
+                         Path("/usr/bin/gresource").exists(), "GNOME Shell + GJS required")
+    def test_greeter_overlay(self):
+        server.GDM_SESSION.write_text("Requires=org.gnome.Shell@gdm.service\n")
+        self.assertTrue(server._gdm_overlay_supported())
+        self.assertNotIn("dconf update", server.gdm_apply_commands()[0])
+        with patch.object(server, "GDM_OVERLAY", self.work / "theme"), \
+             patch.object(server, "GDM_DROPIN", self.work / "unit.d/80-vesper.conf"):
+            from PIL import Image
+            Image.new("RGB", (8, 8), "blue").save(server.GDM_POSTER)
+            script = server._gdm_install_script().replace("/etc/vesper-gdm", str(server.GDM_OVERLAY))
+            for _ in range(2):
+                subprocess.run(["/bin/sh", "-c", script], input=server.GDM_POSTER.read_bytes(), check=True)
+            self.assertEqual(server.GDM_DROPIN.read_text(), server.GDM_UNIT.replace(
+                "/etc/vesper-gdm", str(server.GDM_OVERLAY)))
+            out = self.work / "runtime"
+            subprocess.run(["/bin/sh", server.GDM_OVERLAY / "prepare.sh", out], check=True)
+            prefix = "/org/gnome/shell/theme"
+            for variant in ("dark", "light"):
+                name = f"gnome-shell-{variant}.css"
+                original = subprocess.check_output(["gresource", "extract", server.GDM_THEME, f"{prefix}/{name}"])
+                self.assertTrue((out / name).read_bytes().startswith(original))
+                subprocess.run(["gjs", "-c", f"""
+                    const Gio = imports.gi.Gio;
+                    Gio.resources_register(Gio.Resource.load('{server.GDM_THEME}'));
+                    const file = Gio.File.new_for_uri('resource://{prefix}/{name}');
+                    const css = new TextDecoder().decode(file.load_contents(null)[1]);
+                    if (!css.includes('poster.jpg')) throw Error('overlay missing');
+                """], env={**os.environ, "G_RESOURCE_OVERLAYS": f"{prefix}={out}"}, check=True)
+            self.assertFalse((out / "gnome-shell-high-contrast.css").exists())
 
     def test_snippet_content_points_to_poster(self):
         uri = server.GDM_SYSTEM_POSTER.as_uri()

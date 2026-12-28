@@ -28,14 +28,24 @@ e protege alterações com validação de origem e token CSRF.
 
 O Vesper prepara uma imagem estática do wallpaper atual, de uma imagem da
 biblioteca ou de um quadro do vídeo ativo. A tela de login não reproduz vídeo.
-Para instalar a imagem e o snippet dconf, clique em **Instalar no GDM (pedir
-senha)**: o polkit solicita autorização de administrador, sem executar o
-servidor inteiro como root. Se não houver agente de autenticação, execute
-manualmente os comandos `sudo` exibidos na interface. A imagem é
-instalada em `/usr/local/share/backgrounds` para ficar acessível ao usuário
-`gdm` (não dentro de `~`). Dependendo do tema e da versão do GNOME, o greeter
-pode ignorar as configurações de fundo do dconf. Não reinicie o GDM durante
-uma sessão ativa sem salvar seu trabalho.
+Escolha uma imagem que possa ser vista por qualquer pessoa antes do login.
+Clique em **Preparar imagem do GDM** e depois em **Instalar no GDM (pedir senha)**.
+O polkit solicita autorização. Salve o trabalho e reinicie o computador para
+iniciar uma nova sessão do greeter.
+
+No GNOME OS/Bluefin com `org.gnome.Shell@gdm.service` e `gresource`, o Vesper
+instala o JPEG e o script de preparação em `/etc/vesper-gdm/`. Um drop-in
+exclusivo do greeter usa [G_RESOURCE_OVERLAYS](https://docs.gtk.org/gio/struct.Resource.html)
+para personalizar `#lockDialogGroup`. A cada início, o usuário do greeter
+extrai o CSS claro e escuro do Shell instalado. O tema de alto contraste e
+os recursos em `/usr` ficam intactos. Se o seletor estiver ausente, o tema
+original é usado. Em outras configurações, o método legado via dconf depende
+de suporte do tema; a instalação do snippet não confirma a exibição.
+
+Para desativar a sobreposição, renomeie como administrador
+`/etc/systemd/user/org.gnome.Shell@gdm.service.d/80-vesper.conf` para
+`80-vesper.conf.disabled` e reinicie o computador. Não reinicie o GDM durante
+uma sessão ativa.
 
 ```bash
 ./Vesper-0.1.0-x86_64.AppImage --version

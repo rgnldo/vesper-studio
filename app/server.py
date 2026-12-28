@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import ast
 import functools
+import filecmp
 import hashlib
 import io
 import json
@@ -1520,6 +1521,65 @@ GDM_SYSTEM_POSTER = Path("/usr/local/share/backgrounds/vesper-gdm-poster.jpg")
 GDM_SNIPPET_NAME = "00-vesper-gdm-background"
 GDM_DCONF_DIR = Path("/etc/dconf/db/gdm.d")
 GDM_INSTALLED_SNIPPET = GDM_DCONF_DIR / GDM_SNIPPET_NAME
+GDM_THEME = Path("/usr/share/gnome-shell/gnome-shell-theme.gresource")
+GDM_SESSION = Path("/usr/lib/systemd/user/gnome-session@gnome-login.target.d/gnome-login.session.conf")
+GDM_DROPIN = Path("/etc/systemd/user/org.gnome.Shell@gdm.service.d/80-vesper.conf")
+GDM_OVERLAY = Path("/etc/vesper-gdm")
+GDM_UNIT = """[Service]
+ExecStartPre=-/bin/sh /etc/vesper-gdm/prepare.sh %t/vesper-gdm
+Environment="G_RESOURCE_OVERLAYS=/org/gnome/shell/theme=%t/vesper-gdm"
+"""
+# Rebuild against the installed Shell on each greeter start, as the greeter user.
+GDM_PREPARE = r"""set -eu
+out=$1
+mkdir -p "$out"
+for variant in dark light; do
+    file=gnome-shell-$variant.css
+    rm -f "$out/$file"
+    test -r /etc/vesper-gdm/poster.jpg || continue
+    /usr/bin/gresource extract /usr/share/gnome-shell/gnome-shell-theme.gresource "/org/gnome/shell/theme/$file" > "$out/$file.tmp" || continue
+    grep -q '#lockDialogGroup' "$out/$file.tmp" || continue
+    cat >> "$out/$file.tmp" <<'CSS'
+
+#lockDialogGroup {
+  background-image: url("file:///etc/vesper-gdm/poster.jpg");
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+CSS
+    mv "$out/$file.tmp" "$out/$file"
+done
+"""
+
+
+def _gdm_overlay_supported():
+    try:
+        return (GDM_THEME.is_file() and Path("/usr/bin/gresource").is_file()
+                and "Requires=org.gnome.Shell@gdm.service" in GDM_SESSION.read_text().splitlines())
+    except OSError:
+        return False
+
+
+def _gdm_install_script():
+    # Only JPEG bytes come from the user, via stdin. Never run user-provided code.
+    return f"""set -eu
+PATH=/usr/bin:/bin
+umask 022
+cd /
+install -d -m 755 {GDM_OVERLAY} {GDM_DROPIN.parent}
+tmp=$(mktemp -d {GDM_OVERLAY}/.stage.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/poster.jpg"
+test -s "$tmp/poster.jpg"
+cat > "$tmp/prepare.sh" <<'PREPARE'
+{GDM_PREPARE}PREPARE
+cat > "$tmp/unit" <<'UNIT'
+{GDM_UNIT}UNIT
+chmod 644 "$tmp"/*
+mv -fT "$tmp/poster.jpg" {GDM_OVERLAY}/poster.jpg
+mv -fT "$tmp/prepare.sh" {GDM_OVERLAY}/prepare.sh
+mv -fT "$tmp/unit" {GDM_DROPIN}
+"""
 
 
 def gdm_state() -> dict:
@@ -1540,7 +1600,18 @@ def gdm_state() -> dict:
         )
     except OSError:
         pass
+    overlay = _gdm_overlay_supported()
+    system_image = GDM_OVERLAY / "poster.jpg" if overlay else GDM_SYSTEM_POSTER
+    try:
+        installed = (GDM_DROPIN.read_text() == GDM_UNIT and
+                     (GDM_OVERLAY / "prepare.sh").read_text() == GDM_PREPARE
+                     if overlay else snippet_installed)
+        installed = installed and filecmp.cmp(GDM_POSTER, system_image, shallow=False)
+    except OSError:
+        installed = False
     return {
+        "overlay": overlay,
+        "installed": installed,
         # Fato do sistema, não uma preferência: vídeo no GDM não é suportado.
         "supports_video": False,
         "lock_screen_live": "O papel animado na tela de bloqueio é a alternativa animada (Live Core).",
@@ -1548,7 +1619,7 @@ def gdm_state() -> dict:
         "poster_path": str(GDM_POSTER),
         "poster_exists": GDM_POSTER.is_file(),
         "poster_url": "/api/wallpaper/gdm-poster/image" if GDM_POSTER.is_file() else "",
-        "system_poster_path": str(GDM_SYSTEM_POSTER),
+        "system_poster_path": str(system_image),
         "snippet_path": str(STATE_DIR / "gdm" / GDM_SNIPPET_NAME),
         "snippet_installed": snippet_installed,
         "requires_admin": True,
@@ -1556,6 +1627,8 @@ def gdm_state() -> dict:
 
 
 def gdm_apply_commands() -> list[str]:
+    if _gdm_overlay_supported():
+        return [f"sudo /bin/sh -c {shlex.quote(_gdm_install_script())} < {shlex.quote(str(GDM_POSTER))}"]
     return [
         f"sudo install -D -m 644 {shlex.quote(str(GDM_POSTER))} {shlex.quote(str(GDM_SYSTEM_POSTER))}",
         f"sudo install -D -m 644 {shlex.quote(str(STATE_DIR / 'gdm' / GDM_SNIPPET_NAME))} {shlex.quote(str(GDM_INSTALLED_SNIPPET))}",
@@ -1654,8 +1727,7 @@ def gdm_generate_poster(payload: dict) -> dict:
     return {
         "ok": True,
         "message": (
-            "Imagem preparada. Para disponibilizá-la ao GDM, execute os comandos "
-            "como administrador. Alguns temas do greeter ignoram o snippet."
+            "Imagem preparada. Clique em Instalar no GDM ou use a alternativa manual."
         ),
         "source": str(source),
         "is_video": is_video,
@@ -1685,12 +1757,20 @@ def gdm_install() -> dict:
         "/usr/bin/install -D -m 644 -- \"$3\" \"$4\"\n"
         "/usr/bin/dconf update\n"
     )
+    overlay = _gdm_overlay_supported()
     try:
-        result = subprocess.run(
-            [pkexec, "/bin/sh", "-c", script, "vesper-gdm",
-             str(GDM_POSTER), str(GDM_SYSTEM_POSTER), str(snippet), str(GDM_INSTALLED_SNIPPET)],
-            capture_output=True, text=True, timeout=180, check=False,
-        )
+        if overlay:
+            result = subprocess.run(
+                [pkexec, "/bin/sh", "-c", _gdm_install_script()],
+                input=GDM_POSTER.read_bytes(), capture_output=True, timeout=180, check=False,
+            )
+            result.stderr = (result.stderr or b"").decode(errors="replace")
+        else:
+            result = subprocess.run(
+                [pkexec, "/bin/sh", "-c", script, "vesper-gdm",
+                 str(GDM_POSTER), str(GDM_SYSTEM_POSTER), str(snippet), str(GDM_INSTALLED_SNIPPET)],
+                capture_output=True, text=True, timeout=180, check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         raise AppError("Tempo esgotado na autorização do administrador.", 504) from exc
     except OSError as exc:
@@ -1704,7 +1784,8 @@ def gdm_install() -> dict:
         )
     return {
         "ok": True,
-        "message": "Imagem e snippet instalados. O tema do GDM pode ignorar essa configuração.",
+        "message": ("Tema instalado para o GDM. Reinicie o computador quando for conveniente."
+                    if overlay else "Imagem e snippet instalados. O tema do GDM pode ignorar essa configuração."),
         "state": build_state(),
     }
 

@@ -1743,8 +1743,8 @@ function renderGdm() {
   if ([...librarySelect.options].some(option => option.value === chosen)) librarySelect.value = chosen;
   $("#gdm-library-wrap").hidden = $("#gdm-source").value !== "library";
   if (!status) return;
-  status.textContent = gdm.snippet_installed
-    ? "Snippet instalado"
+  status.textContent = gdm.installed
+    ? (gdm.overlay ? "Tema instalado" : "Snippet instalado")
     : gdm.poster_exists
       ? "Imagem pronta"
       : "Sem imagem";
@@ -1763,7 +1763,9 @@ function renderGdm() {
       : "Escolha a fonte acima; o GDM receberá uma imagem estática.";
   }
   if (note) {
-    note.textContent = "Prepare a imagem e clique em Instalar para autorizar pelo polkit. Se não houver agente de autenticação, use os comandos manuais.";
+    note.textContent = gdm.overlay
+      ? "Tema exclusivo do GDM. Após instalar, reinicie o computador quando for conveniente. O alto contraste permanece original."
+      : "Modo dconf: o tema do GDM pode ignorar o fundo. A instalação requer autorização.";
   }
 }
 
