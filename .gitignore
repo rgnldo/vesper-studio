@@ -5,3 +5,18 @@ build/
 dist/
 *.spec
 .DS_Store
+
+# Frontend React/Vite (o build vai para app/static e é gerado no CI/build.sh)
+node_modules/
+app/static/index.html
+app/static/assets/
+*.tsbuildinfo
+
+# Tauri/Rust
+src-tauri/target/
+src-tauri/gen/
+
+# Artefatos do build.sh (fluxo ArrumAI)
+/.build-*/
+/Vesper-x86_64.AppImage
+/SHA256SUMS
