@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "0.2.0"
+version = "0.2.1"
 description = "Estúdio de aparência para Bluefin / GNOME — janela nativa Tauri"
 edition = "2021"
 rust-version = "1.77"

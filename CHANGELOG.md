@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Janela Tauri: a barra de título/botões de cima (chrome GTK 3) agora é sempre
+  escura (`GTK_THEME=Adwaita:dark` no binário), acompanhando o aplicativo —
+  os temas autorais são GTK 4/libadwaita e antes o chrome caía no Adwaita claro.
+- Cabeçalho e Sobre: logo do Vesper ao lado do nome e versão em destaque
+  (pill `v0.2.1`); o título da janela nativa também informa a versão.
+
 ## 0.2.0
 
 - Interface reescrita em **React 19 + TypeScript + Vite + Tailwind 4**

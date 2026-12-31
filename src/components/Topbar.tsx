@@ -21,12 +21,24 @@ export function Topbar({
   return (
     <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-4 px-4 pt-5">
       <div className="flex items-center gap-3">
-        <img src="/static/icon.svg" alt="" className="h-10 w-10 rounded-xl" />
+        <img
+          src="/static/icon.svg"
+          alt="Logo do Vesper"
+          className="h-11 w-11 rounded-xl shadow-lg shadow-indigo-950/50 ring-1 ring-slate-700/70"
+        />
         <div>
-          <h1 className="text-lg font-semibold tracking-tight">Vesper</h1>
-          <p className="text-xs text-slate-400">
-            Estúdio de aparência para Bluefin / GNOME{version ? ` · v${version}` : ""}
-          </p>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold tracking-tight">Vesper</h1>
+            {version && (
+              <span
+                className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-200"
+                title="Versão do Vesper"
+              >
+                v{version}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-400">Estúdio de aparência para Bluefin / GNOME</p>
         </div>
       </div>
       <nav className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/70 p-1">

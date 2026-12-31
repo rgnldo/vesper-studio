@@ -38,11 +38,25 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
     <div className="grid gap-4 md:grid-cols-2">
       <Card
         wide
-        title="Vesper"
+        title={
+          <span className="flex items-center gap-3">
+            <img
+              src="/static/icon.svg"
+              alt="Logo do Vesper"
+              className="h-11 w-11 rounded-xl shadow-lg shadow-indigo-950/50 ring-1 ring-slate-700/70"
+            />
+            <span className="flex items-center gap-2 text-lg">
+              Vesper
+              <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-200">
+                v{String(app.version ?? "?")}
+              </span>
+            </span>
+          </span>
+        }
         subtitle="Estúdio local de aparência para GNOME / Bluefin. Nada sai da máquina: o servidor escuta apenas em loopback."
-        aside={<Pill>v{String(app.version ?? "?")}</Pill>}
+        aside={<Pill>GNOME · Bluefin</Pill>}
       >
-        <ul className="grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2 text-sm text-slate-300 sm:grid-cols-2">
           {FEATURES.map((feature) => (
             <li key={feature} className="flex gap-2">
               <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />

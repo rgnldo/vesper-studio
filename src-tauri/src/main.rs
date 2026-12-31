@@ -129,6 +129,11 @@ fn start_backend(handle: &BackendHandle) -> Result<String, String> {
 }
 
 fn main() {
+    // Os temas autorais do Vesper são GTK 4/libadwaita: sem isto, o chrome
+    // GTK 3 da janela (barra de título e botões de cima) cai no Adwaita claro
+    // enquanto o aplicativo é escuro. Adwaita:dark mantém a moldura coerente.
+    std::env::set_var("GTK_THEME", "Adwaita:dark");
+
     let backend = match find_backend() {
         Ok(handle) => handle,
         Err(message) => {
@@ -156,7 +161,7 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
-                .title("Vesper")
+                .title(format!("Vesper {}", env!("CARGO_PKG_VERSION")))
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(980.0, 640.0)
                 .build()?;
