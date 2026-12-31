@@ -17,12 +17,12 @@ export function Card({
   return (
     <section
       className={clsx(
-        "rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-lg shadow-black/20 backdrop-blur",
+        "rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-lg shadow-black/20 backdrop-blur sm:p-6",
         wide && "md:col-span-2",
       )}
     >
       {(title || aside) && (
-        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
             {title && <h2 className="text-base font-semibold text-slate-100">{title}</h2>}
             {subtitle && (
@@ -131,4 +131,45 @@ export function Note({
     warn: "text-amber-300",
   };
   return <p className={clsx("text-xs leading-relaxed", tones[tone])}>{children}</p>;
+}
+
+/** Cabeçalho padrão de cada aba (título + descrição), alinhado entre as seções. */
+export function PageHeader({
+  title,
+  description,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+}) {
+  return (
+    <div className="pb-1 md:col-span-2">
+      <h2 className="text-2xl font-semibold tracking-tight text-slate-50">{title}</h2>
+      {description && (
+        <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-400">{description}</p>
+      )}
+    </div>
+  );
+}
+
+/** Linha de caixa de seleção usada nos ajustes de janela, vídeo e barra superior. */
+export function Check({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  label: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 cursor-pointer accent-indigo-500"
+      />
+      {label}
+    </label>
+  );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, Field, Note, Pill, Select } from "../components/ui";
+import { Button, Card, Check, Field, Note, PageHeader, Pill, Select } from "../components/ui";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -158,15 +158,43 @@ export function ThemesView({
       ? "Instalar clone e aplicar preset"
       : "Instalar, ativar e aplicar preset";
 
+  // Ajustes do GNOME (funções do GNOME Tweaks assumidas pelo Vesper)
+  const dt = (state.desktop_tweaks ?? {}) as Json;
+  const dtButtons = (dt.buttons ?? {}) as Record<string, boolean>;
+  const [scale, setScale] = useState<number>(Number(dt.text_scaling ?? 1));
+  useEffect(() => {
+    setScale(Number(dt.text_scaling ?? 1));
+  }, [dt.text_scaling]);
+
+  const tweaksCall = (body: Json, key: string, fallback: string) =>
+    run(key, () => api("/api/desktop-tweaks", { method: "POST", body }), fallback);
+
+  const toggleTitlebarButton = (name: string, checked: boolean) => {
+    const next = {
+      minimize: Boolean(dtButtons.minimize),
+      maximize: Boolean(dtButtons.maximize),
+      close: Boolean(dtButtons.close),
+      [name]: checked,
+    };
+    if (!next.minimize && !next.maximize && !next.close) {
+      toast("Mantenha ao menos um botão na barra de título.", "error", 5000);
+      return;
+    }
+    void tweaksCall({ buttons: next }, `dt:${name}`, "Botões da barra de título atualizados.");
+  };
+
+  const commitScale = () => {
+    const target = Math.round(scale * 100) / 100;
+    if (Math.abs(target - Number(dt.text_scaling ?? 1)) < 0.001) return;
+    void tweaksCall({ text_scaling: target }, "dt:scale", "Escala de texto atualizada.");
+  };
+
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className="md:col-span-2">
-        <h2 className="text-xl font-semibold tracking-tight">Temas do GNOME e do Bluefin</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Aparência do sistema: estilo, cor de destaque, Shell, GTK 4/libadwaita, ícones e cursor.
-          Tudo é aplicado somente em <strong>Aplicar alterações</strong>.
-        </p>
-      </div>
+    <div className="grid gap-5 md:grid-cols-2">
+      <PageHeader
+        title="Temas do GNOME e do Bluefin"
+        description="Aparência do sistema: estilo, cor de destaque, Shell, GTK 4/libadwaita, ícones, cursor e ajustes do GNOME. Tudo é aplicado somente em Aplicar alterações."
+      />
 
       <Card title="Estilo" subtitle="Esquema claro/escuro do GNOME (org.gnome.desktop.interface).">
         <Field label="Esquema">
@@ -298,6 +326,80 @@ export function ThemesView({
             ))}
           </Select>
         </Field>
+      </Card>
+
+      <Card
+        wide
+        title="Ajustes do GNOME (estilo GNOME Tweaks)"
+        subtitle="Funções do GNOME Tweaks assumidas pelo Vesper: botões da barra de título, escala de texto e indicadores da barra superior."
+        aside={<Pill>gsettings</Pill>}
+      >
+        <div className="grid gap-5 md:grid-cols-3">
+          <div>
+            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
+              Botões da barra de título
+            </span>
+            <div className="flex flex-col gap-2">
+              {(
+                [
+                  ["minimize", "Minimizar"],
+                  ["maximize", "Maximizar"],
+                  ["close", "Fechar"],
+                ] as const
+              ).map(([name, label]) => (
+                <Check
+                  key={name}
+                  checked={Boolean(dtButtons[name])}
+                  onChange={(value) => toggleTitlebarButton(name, value)}
+                  label={label}
+                />
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
+              Escala de texto · {scale.toFixed(2)}×
+            </span>
+            <input
+              type="range"
+              min={0.8}
+              max={2}
+              step={0.05}
+              value={scale}
+              disabled={pending === "dt:scale"}
+              onChange={(event) => setScale(Number(event.target.value))}
+              onPointerUp={() => commitScale()}
+              onKeyUp={() => commitScale()}
+              onBlur={() => commitScale()}
+              className="w-full accent-indigo-500"
+            />
+            <Note>1,00× é o padrão do GNOME. Aplicado em todo o sistema.</Note>
+          </div>
+          <div>
+            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
+              Barra superior
+            </span>
+            <div className="flex flex-col gap-2">
+              {(
+                [
+                  ["clock_show_seconds", "Segundos no relógio"],
+                  ["clock_show_weekday", "Dia da semana no relógio"],
+                  ["clock_show_date", "Data no relógio"],
+                  ["battery_percentage", "Porcentagem da bateria"],
+                ] as const
+              ).map(([field, label]) => (
+                <Check
+                  key={field}
+                  checked={Boolean(dt[field])}
+                  onChange={(value) =>
+                    void tweaksCall({ [field]: value }, `dt:${field}`, "Ajuste da barra superior atualizado.")
+                  }
+                  label={label}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
       </Card>
 
       <Card
@@ -469,7 +571,7 @@ export function ThemesView({
         </div>
       </Card>
 
-      <div className="sticky bottom-4 z-10 md:col-span-2 rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-xl backdrop-blur">
+      <div className="sticky bottom-4 z-10 rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-xl backdrop-blur md:col-span-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-slate-400">
             <span

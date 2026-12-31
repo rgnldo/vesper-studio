@@ -20,7 +20,7 @@ npm run build
 
 # 2. Backend Python congelado (PyInstaller onedir) -> serve de sidecar
 python3 -m PyInstaller --noconfirm --clean --onedir \
-    --name vesper-studio --paths app --hidden-import server --hidden-import tweaks --hidden-import authorial_themes \
+    --name vesper-studio --paths app --hidden-import server --hidden-import authorial_themes \
     --hidden-import PIL.Image --hidden-import PIL.ImageOps --hidden-import certifi \
     --add-data "$root/app/static:static" --add-data "$root/app/live-core:live-core" \
     --add-data "$root/app/themes:themes" --add-data "$root/app/blur-my-shell:blur-my-shell" \

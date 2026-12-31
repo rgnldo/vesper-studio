@@ -4,7 +4,6 @@ import { Topbar } from "./components/Topbar";
 import { api } from "./lib/api";
 import type { AppState, TabId, ToastKind, ToastMessage } from "./lib/types";
 import { AboutView } from "./views/AboutView";
-import { AppsView } from "./views/AppsView";
 import { ThemesView } from "./views/ThemesView";
 import { WallpaperView } from "./views/WallpaperView";
 
@@ -67,7 +66,6 @@ export default function App() {
         {state && tab === "wallpaper" && (
           <WallpaperView state={state} onState={setState} toast={showToast} />
         )}
-        {state && tab === "apps" && <AppsView toast={showToast} />}
         {state && tab === "about" && <AboutView state={state} toast={showToast} />}
       </main>
 

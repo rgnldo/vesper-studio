@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Field, Note, Pill, Select } from "../components/ui";
+import { Button, Card, Check, Field, Note, PageHeader, Pill, Select } from "../components/ui";
 import { api, imageUrl, thumbUrl, videoThumbUrl } from "../lib/api";
 import { basename, filterBySearch, minutesToSeconds, secondsToMinutes } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -10,28 +10,6 @@ interface ViewProps {
   state: AppState;
   onState: (state: AppState) => void;
   toast: ShowToast;
-}
-
-function Check({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  label: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 cursor-pointer accent-indigo-500"
-      />
-      {label}
-    </label>
-  );
 }
 
 export function WallpaperView({ state, onState, toast }: ViewProps) {
@@ -217,7 +195,11 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       : { label: "Desativado", tone: "subtle" as const };
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-5 md:grid-cols-2">
+      <PageHeader
+        title="Papéis de parede"
+        description="Papel atual, rotação automática, biblioteca de imagens, papel de parede vivo (Live Core) e imagem da tela de login (GDM)."
+      />
       <Card
         wide
         title="Papel atual e rotação automática"

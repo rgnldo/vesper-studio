@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Note, Pill } from "../components/ui";
+import { Button, Card, Note, PageHeader, Pill } from "../components/ui";
 import { api } from "../lib/api";
 import type { AppState, ToastKind } from "../lib/types";
 
@@ -35,7 +35,11 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
   };
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-5 md:grid-cols-2">
+      <PageHeader
+        title="Sobre o Vesper"
+        description="Versão, recursos, créditos, privacidade e remoção da instalação."
+      />
       <Card
         wide
         title={

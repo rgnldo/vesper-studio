@@ -10,10 +10,10 @@ export interface AppState {
   live_wallpaper: Json;
   blurmy: Json;
   gdm: Json;
-  tweaks?: Json;
+  desktop_tweaks?: Json;
 }
 
-export type TabId = "themes" | "wallpaper" | "apps" | "about";
+export type TabId = "themes" | "wallpaper" | "about";
 
 export type ToastKind = "success" | "error";
 

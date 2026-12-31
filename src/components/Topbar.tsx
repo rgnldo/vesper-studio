@@ -1,11 +1,10 @@
 import { clsx } from "clsx";
-import { AppWindow, Image as ImageIcon, Info, LayoutGrid } from "lucide-react";
+import { Image as ImageIcon, Info, LayoutGrid } from "lucide-react";
 import type { TabId } from "../lib/types";
 
 const TABS: { id: TabId; label: string; icon: typeof LayoutGrid }[] = [
   { id: "themes", label: "Temas", icon: LayoutGrid },
   { id: "wallpaper", label: "Papéis de parede", icon: ImageIcon },
-  { id: "apps", label: "Aplicativos", icon: AppWindow },
   { id: "about", label: "Sobre", icon: Info },
 ];
 

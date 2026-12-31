@@ -40,13 +40,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 _APP_DIR = Path(__file__).resolve().parent
 if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
-import tweaks as tweaks_manager  # noqa: E402
 import authorial_themes as authorial_manager  # noqa: E402
 from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -1742,6 +1741,84 @@ def blurmy_install_action(payload: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Ajustes do GNOME (funções do GNOME Tweaks assumidas pelo Vesper)
+# ---------------------------------------------------------------------------
+
+WM_PREFS_SCHEMA = "org.gnome.desktop.wm.preferences"
+INTERFACE_SCHEMA = "org.gnome.desktop.interface"
+_TITLEBAR_BUTTONS = ("minimize", "maximize", "close")
+
+
+def desktop_tweaks_state() -> dict:
+    """Ajustes de janela/relógio/escala que antes ficavam no GNOME Tweaks."""
+    layout = gsettings_get_string(WM_PREFS_SCHEMA, "button-layout")
+    right = layout.split(":", 1)[1] if ":" in layout else ""
+    right_buttons = [item for item in right.split(",") if item]
+    raw_scale = gsettings_get_raw(INTERFACE_SCHEMA, "text-scaling-factor")
+    try:
+        scale = round(float(raw_scale), 2)
+    except ValueError:
+        scale = 1.0
+    if not 0.5 <= scale <= 3.0:
+        scale = 1.0
+    return {
+        "button_layout": layout,
+        "buttons": {name: name in right_buttons for name in _TITLEBAR_BUTTONS},
+        "text_scaling": scale,
+        "clock_show_seconds": gsettings_get_bool(INTERFACE_SCHEMA, "clock-show-seconds"),
+        "clock_show_weekday": gsettings_get_bool(INTERFACE_SCHEMA, "clock-show-weekday"),
+        "clock_show_date": gsettings_get_bool(INTERFACE_SCHEMA, "clock-show-date"),
+        "battery_percentage": gsettings_get_bool(INTERFACE_SCHEMA, "show-battery-percentage"),
+    }
+
+
+def apply_desktop_tweaks(payload: dict) -> dict:
+    """Aplica ajustes de janela, relógio e escala de texto via gsettings."""
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    changed: list[str] = []
+    if "buttons" in payload:
+        buttons = payload["buttons"]
+        if not isinstance(buttons, dict):
+            raise AppError("Botões da barra de título inválidos.")
+        current = gsettings_get_string(WM_PREFS_SCHEMA, "button-layout")
+        left = current.split(":", 1)[0] if ":" in current else current
+        ordered = [name for name in _TITLEBAR_BUTTONS if buttons.get(name) is True]
+        gsettings_set_string(WM_PREFS_SCHEMA, "button-layout", f"{left}:{','.join(ordered)}")
+        changed.append("botões da barra de título")
+    if "text_scaling" in payload:
+        raw_scale = payload["text_scaling"]
+        if isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)):
+            raise AppError("Escala de texto inválida.")
+        scale = round(float(raw_scale), 2)
+        if not 0.5 <= scale <= 3.0:
+            raise AppError("Escala de texto fora do intervalo (0,5 a 3,0).")
+        gsettings_set_variant(INTERFACE_SCHEMA, "text-scaling-factor", scale)
+        changed.append("escala de texto")
+    toggles = (
+        ("clock_show_seconds", "clock-show-seconds", "segundos no relógio"),
+        ("clock_show_weekday", "clock-show-weekday", "dia da semana no relógio"),
+        ("clock_show_date", "clock-show-date", "data no relógio"),
+        ("battery_percentage", "show-battery-percentage", "porcentagem da bateria"),
+    )
+    for field, key, label in toggles:
+        if field not in payload:
+            continue
+        value = payload[field]
+        if not isinstance(value, bool):
+            raise AppError(f"Valor inválido para {field}.")
+        gsettings_set_variant(INTERFACE_SCHEMA, key, value)
+        changed.append(label)
+    if not changed:
+        raise AppError("Nenhum ajuste informado.")
+    return {
+        "message": "Ajustes do GNOME atualizados: " + ", ".join(changed) + ".",
+        "desktop_tweaks": desktop_tweaks_state(),
+        "state": build_state(),
+    }
+
+
 def build_state() -> dict:
     installed = UNINSTALLER.is_file()
     return {
@@ -1765,6 +1842,7 @@ def build_state() -> dict:
         "library_config": read_library_config(),
         "live_wallpaper": live_wallpaper_state(),
         "blurmy": blurmy_state(),
+        "desktop_tweaks": desktop_tweaks_state(),
         "gdm": gdm_state(),
     }
 
@@ -3644,20 +3722,6 @@ class StudioHandler(BaseHTTPRequestHandler):
             if route == "/api/live-health":
                 self._send_json({"ok": True, **hanabi_renderer_health()})
                 return
-            if route == "/api/tweaks/status":
-                refresh = parse_qs(parsed.query).get("refresh", [""])[0].lower() in {"1", "true", "yes"}
-                self._send_json({"ok": True, **tweaks_manager.tweaks_status(force=refresh)})
-                return
-            if route == "/api/tweaks/icon":
-                if not tweaks_manager.TWEAKS_ICON_SVG.is_file():
-                    self._send_json({"ok": False, "error": "Ícone do Tweaks não encontrado."}, 404)
-                    return
-                self._send_file(
-                    tweaks_manager.TWEAKS_ICON_SVG,
-                    "image/svg+xml; charset=utf-8",
-                    "no-cache",
-                )
-                return
             if route == "/api/wallpaper/gdm-poster/image":
                 if GDM_POSTER.is_file():
                     self._send_file(GDM_POSTER, "image/jpeg", "no-cache")
@@ -3716,8 +3780,6 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Rota não encontrada."}, 404)
                 return
             self._send_bytes(b"Not found\n", 404, "text/plain; charset=utf-8")
-        except tweaks_manager.TweaksError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, exc.status)
         except AppError as exc:
             self._send_json({"ok": False, "error": str(exc)}, exc.status)
         except Exception:
@@ -3771,16 +3833,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = authorial_apply(payload)
                 elif route == "/api/blurmy/install":
                     result = blurmy_install_action(payload)
-                elif route == "/api/tweaks/update":
-                    result = tweaks_manager.tweaks_update(payload)
+                elif route == "/api/desktop-tweaks":
+                    result = apply_desktop_tweaks(payload)
                 elif route == "/api/app/uninstall":
                     result = uninstall_app()
                 else:
                     self._send_json({"ok": False, "error": "Rota não encontrada."}, 404)
                     return
             self._send_json({"ok": True, **result})
-        except tweaks_manager.TweaksError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, exc.status)
         except AppError as exc:
             self._send_json({"ok": False, "error": str(exc)}, exc.status)
         except Exception:

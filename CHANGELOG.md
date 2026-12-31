@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.2
+
+- Removida a aba **Aplicativos** e o gerenciador externo do GNOME Tweaks
+  (`app/tweaks.py`, rotas `/api/tweaks/*`, `--hidden-import tweaks` no build):
+  o Vesper assume as funções do Tweaks.
+- A aba Temas ganhou o cartão **Ajustes do GNOME**: botões da barra de título
+  (minimizar/maximizar/fechar), escala de texto (0,80×–2,00×), segundos/dia da
+  semana/data no relógio e porcentagem da bateria na barra superior, gravados
+  direto em `org.gnome.desktop.wm.preferences` e `org.gnome.desktop.interface`
+  (`POST /api/desktop-tweaks`, também em `state.desktop_tweaks`).
+- UX alinhada entre as seções: cabeçalho de página (título + descrição) igual em
+  Temas, Papéis de parede e Sobre; cartões com o mesmo padding/raio/tipografia;
+  grid e espaçamentos padronizados (`gap-5`); componentes `PageHeader` e
+  `Check` compartilhados em `src/components/ui.tsx`.
+
 ## 0.2.1
 
 - Janela Tauri: a barra de título/botões de cima (chrome GTK 3) agora é sempre

@@ -1,7 +1,7 @@
 # Vesper — Desktop in Motion
 
 Estúdio local de aparência para GNOME: imagens, rotação, live wallpapers,
-temas GTK/Shell, ícones, cursor e integração opcional com GNOME Tweaks.
+temas GTK/Shell, ícones, cursor e ajustes do GNOME (botões da barra de título, escala de texto e indicadores da barra superior — funções do GNOME Tweaks assumidas pelo Vesper).
 
 **Projeto independente em fase inicial (0.1.0).** Baseado no snapshot 1.0.11
 do projeto anterior; créditos e licenças em [NOTICE.md](NOTICE.md).
@@ -108,8 +108,9 @@ carregada no próximo login.
 - Não habilite dois motores de live wallpaper simultaneamente.
 - Imagens e temas estáticos usam as preferências reais do GNOME. IDs separados
   evitam compartilhar o estado da aplicação, mas não isolam a aparência global.
-- A funcionalidade opcional de GNOME Tweaks gera outro AppImage e necessita
-  Python/PyGObject e GTK/libadwaita do host. É diferente do runtime do Vesper.
+- Os ajustes do GNOME (botões da barra de título, escala de texto, relógio e
+  bateria na barra superior) usam gsettings diretamente; não é preciso instalar o
+  GNOME Tweaks.
 - O desinstalador antigo da interface atende a instalação por código-fonte;
   para AppImage, use `--stop` e remova o arquivo pelo seu gerenciador.
 
