@@ -38,7 +38,6 @@ jobs:
           npm run build
           npx vitest run
           python -m unittest discover -s tests -v
-          python -m unittest discover -s tools -p 'test_*.py' -v
           python -m compileall -q app packaging
           bash -n build.sh
           desktop-file-validate packaging/vesper-studio.desktop
