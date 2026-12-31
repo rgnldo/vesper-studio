@@ -298,34 +298,36 @@ export function ThemesView({
         )}
       </Card>
 
-      <Card title="Ícones" subtitle="Conjunto de ícones dos aplicativos.">
-        <Field label="Conjunto de ícones">
-          <Select
-            value={draft.icon_theme}
-            onChange={(event) => setField("icon_theme", event.target.value)}
-          >
-            {iconOptions.map((entry) => (
-              <option key={entry.name} value={entry.name}>
-                {entry.name} ({entry.source})
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </Card>
-
-      <Card title="Cursor" subtitle="Ponteiro do mouse.">
-        <Field label="Tema do cursor">
-          <Select
-            value={draft.cursor_theme}
-            onChange={(event) => setField("cursor_theme", event.target.value)}
-          >
-            {cursorOptions.map((entry) => (
-              <option key={entry.name} value={entry.name}>
-                {entry.name} ({entry.source})
-              </option>
-            ))}
-          </Select>
-        </Field>
+      <Card
+        title="Ícones e cursor"
+        subtitle="Conjunto de ícones dos aplicativos e ponteiro do mouse."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Conjunto de ícones">
+            <Select
+              value={draft.icon_theme}
+              onChange={(event) => setField("icon_theme", event.target.value)}
+            >
+              {iconOptions.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.name} ({entry.source})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Tema do cursor">
+            <Select
+              value={draft.cursor_theme}
+              onChange={(event) => setField("cursor_theme", event.target.value)}
+            >
+              {cursorOptions.map((entry) => (
+                <option key={entry.name} value={entry.name}>
+                  {entry.name} ({entry.source})
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
       </Card>
 
       <Card
@@ -417,16 +419,16 @@ export function ThemesView({
                 key={item.id}
                 className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950/50"
               >
-                <div className="relative flex h-36 items-center justify-center bg-slate-900/70">
+                <div className="relative flex h-36 items-center justify-center bg-slate-950/50 p-3">
                   {item.thumb && (
                     <img
                       src={item.thumb}
                       alt=""
                       loading="lazy"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full rounded-lg object-contain"
                     />
                   )}
-                  <span className="absolute bottom-2 left-2">
+                  <span className="absolute top-2 right-2">
                     <Pill tone={compatible ? "ok" : "danger"}>
                       {compatible ? `Compatível GNOME ${shellVersion}` : `Incompatível GNOME ${shellVersion}`}
                     </Pill>
@@ -489,14 +491,14 @@ export function ThemesView({
                 key={item.id}
                 className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950/50"
               >
-                <div className="relative flex h-36 items-center justify-center overflow-hidden bg-slate-900/70">
+                <div className="relative flex h-36 items-center justify-center bg-slate-950/50 p-3">
                   <img
                     src={authorialPreviewUrl(item.id)}
                     alt={`Prévia de ${item.name}`}
                     loading="lazy"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full rounded-lg object-contain"
                   />
-                  <span className="absolute bottom-2 left-2">
+                  <span className="absolute top-2 right-2">
                     <Pill>
                       {appearanceLabel}
                       {installed ? " · gerado" : ""}
@@ -571,7 +573,7 @@ export function ThemesView({
         </div>
       </Card>
 
-      <div className="sticky bottom-4 z-10 rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-xl backdrop-blur md:col-span-2">
+      <div className="rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-lg backdrop-blur md:col-span-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-slate-400">
             <span

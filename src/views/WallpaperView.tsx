@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Button, Card, Check, Field, Note, PageHeader, Pill, Select } from "../components/ui";
+import {
+  Button,
+  Card,
+  Check,
+  Field,
+  Note,
+  PageHeader,
+  Pill,
+  Select,
+  TextInput,
+} from "../components/ui";
 import { api, imageUrl, thumbUrl, videoThumbUrl } from "../lib/api";
 import { basename, filterBySearch, minutesToSeconds, secondsToMinutes } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -276,16 +286,17 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       </Card>
 
       <Card
+        wide
         title="Rotação de papéis de parede"
         subtitle="Troca automática das imagens da pasta estática (XML nativo do GNOME)."
         aside={<Pill tone={rotation.active ? "ok" : "subtle"}>{rotationItems.length} imagens</Pill>}
       >
-        <div className="grid gap-3">
+        <div className="grid gap-4">
           <Note>
             {rotation.path ? String(rotation.path) : "Configure a pasta estática na Biblioteca."}
           </Note>
           {rotation.error && <Note tone="warn">{String(rotation.error)}</Note>}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Frequência">
               <Select value={frequency} onChange={(event) => setFrequency(event.target.value)}>
                 <option value="interval">Por intervalo</option>
@@ -293,29 +304,27 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
               </Select>
             </Field>
             <Field label="Duração (minutos)">
-              <input
+              <TextInput
                 type="number"
                 min={1}
                 step={0.5}
                 value={minutes}
                 onChange={(event) => setMinutes(event.target.value)}
                 disabled={frequency === "login"}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-50"
               />
             </Field>
             <Field label="Transição (segundos)">
-              <input
+              <TextInput
                 type="number"
                 min={0}
                 max={60}
                 step={1}
                 value={transition}
                 onChange={(event) => setTransition(event.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
               />
             </Field>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" onClick={saveRotation} disabled={pending === "rotation"}>
               {pending === "rotation" ? "Salvando…" : "Salvar rotação"}
             </Button>
@@ -334,12 +343,12 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         subtitle="Clique em uma imagem para aplicá-la como papel de parede fixo."
         aside={<Pill>{library.length} imagens</Pill>}
       >
-        <input
+        <TextInput
           type="search"
           value={librarySearch}
           onChange={(event) => setLibrarySearch(event.target.value)}
           placeholder="Buscar por nome ou pasta…"
-          className="mb-4 w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
+          className="mb-4"
         />
         {filteredLibrary.length === 0 ? (
           <Note>Nenhuma imagem encontrada.</Note>
@@ -478,12 +487,11 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
             <strong className="text-xs font-medium tracking-wide text-slate-400 uppercase">
               Vídeos da biblioteca ({liveVideos.length})
             </strong>
-            <input
+            <TextInput
               type="search"
               value={liveSearch}
               onChange={(event) => setLiveSearch(event.target.value)}
               placeholder="Buscar vídeos…"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
             />
             <div className="grid max-h-72 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
               {filteredVideos.map((item) => (

@@ -1,5 +1,11 @@
 import { clsx } from "clsx";
-import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import { Check as CheckIcon, ChevronDown } from "lucide-react";
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from "react";
 
 export function Card({
   title,
@@ -22,8 +28,8 @@ export function Card({
       )}
     >
       {(title || aside) && (
-        <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <header className="mb-5 flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
             {title && <h2 className="text-base font-semibold text-slate-100">{title}</h2>}
             {subtitle && (
               <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-400">{subtitle}</p>
@@ -87,10 +93,31 @@ export function Button({ variant = "ghost", className, ...props }: ButtonProps) 
 }
 
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  // appearance-none + seta própria: o <select> nativo do WebKitGTK usa o cinza
+  // do tema GTK e destoa do restante da interface.
   return (
-    <select
+    <span className="relative block">
+      <select
+        className={clsx(
+          "w-full cursor-pointer appearance-none rounded-lg border border-slate-700 bg-slate-950/80 py-2 pr-9 pl-3 text-sm text-slate-100 outline-none transition focus:border-indigo-500 [&>option]:bg-slate-900 [&>option]:text-slate-100",
+          className,
+        )}
+        {...props}
+      />
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+      />
+    </span>
+  );
+}
+
+/** Campo de texto/número/busca com a mesma aparência do Select. */
+export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
       className={clsx(
-        "w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500",
+        "w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-indigo-500 disabled:opacity-50",
         className,
       )}
       {...props}
@@ -161,15 +188,21 @@ export function Check({
   onChange: (value: boolean) => void;
   label: string;
 }) {
+  // Caixa própria na paleta da interface (o checkbox nativo varia por tema).
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
+    <label className="group flex cursor-pointer items-center gap-2.5 text-sm text-slate-300 select-none">
       <input
         type="checkbox"
+        className="peer sr-only"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 cursor-pointer accent-indigo-500"
       />
-      {label}
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-950/80 text-transparent transition peer-checked:border-indigo-400 peer-checked:bg-indigo-500 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400/60 peer-hover:border-slate-400">
+        <CheckIcon className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
+      </span>
+      <span className="transition group-hover:text-slate-100 peer-checked:text-slate-100">
+        {label}
+      </span>
     </label>
   );
 }

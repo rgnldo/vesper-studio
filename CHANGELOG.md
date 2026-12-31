@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.3
+
+- UX alinhada (2ª passada, a partir das capturas):
+  - `Card`: o cabeçalho não quebra mais a pill para baixo em cartões de meia
+    largura (`min-w-0 flex-1` no título).
+  - Temas: "Ícones" e "Cursor" agora são um único cartão ("Ícones e cursor"),
+    eliminando o buraco no grid; a barra de ações deixou de ser sticky e não
+    cobre mais o conteúdo.
+  - Papéis de parede: o cartão "Rotação de papéis de parede" virou wide (sem
+    coluna vazia), com os campos em 3 colunas.
+  - Selects e checkboxes próprios na paleta da interface (`appearance-none` +
+    seta, caixa customizada) — o `<select>`/checkbox nativos do WebKitGTK
+    usavam o cinza do tema GTK e destoavam; novo `TextInput` compartilhado e
+    spinners nativos dos campos numéricos removidos.
+  - Miniaturas dos cartões (feed e temas autorais) no mesmo quadro
+    (`h-36`, `object-contain`, pill no canto superior direito).
+
 ## 0.2.2
 
 - Removida a aba **Aplicativos** e o gerenciador externo do GNOME Tweaks

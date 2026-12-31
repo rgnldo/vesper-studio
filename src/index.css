@@ -29,3 +29,15 @@ body {
   scrollbar-width: thin;
   scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
 }
+
+/* Remove os spinners nativos (WebKit/GTK) dos campos numéricos: a aparência
+   fica igual à dos demais campos da interface. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
