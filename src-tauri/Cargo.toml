@@ -1,0 +1,24 @@
+[package]
+name = "vesper"
+version = "0.2.0"
+description = "Estúdio de aparência para Bluefin / GNOME — janela nativa Tauri"
+edition = "2021"
+rust-version = "1.77"
+
+[features]
+# Mantém a feature do fluxo Tauri/ArrumAI: o build de produção é um binário
+# único com o frontend embutido (a janela em si aponta para o backend local).
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 1
+strip = true

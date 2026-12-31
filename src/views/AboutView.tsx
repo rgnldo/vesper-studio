@@ -1,0 +1,89 @@
+import { useState } from "react";
+import { Button, Card, Note, Pill } from "../components/ui";
+import { api } from "../lib/api";
+import type { AppState, ToastKind } from "../lib/types";
+
+type ShowToast = (text: string, kind?: ToastKind, duration?: number) => void;
+
+const FEATURES = [
+  "Papéis de parede estáticos, rotação por intervalo ou a cada login e biblioteca de imagens",
+  "Papel de parede vivo (Live Core) com vídeo, pausa, volume e integração com a tela de bloqueio",
+  "Tela de login (GDM) com imagem estática preparada a partir do papel atual",
+  "Temas do Shell, GTK 4/libadwaita, ícones e cursor, com verificação de compatibilidade do Shell",
+  "Temas autorais Vesper (Nord, Catppuccin, Liquid Glass) gerados a partir do CSS padrão do Shell",
+  "Blur my Shell embutido com preset da configuração atual",
+];
+
+export function AboutView({ state, toast }: { state: AppState; toast: ShowToast }) {
+  const app = state.app ?? {};
+  const [busy, setBusy] = useState(false);
+
+  const uninstall = async () => {
+    const confirmed = window.confirm(
+      "Desinstalar o Vesper? O servidor local será encerrado e os arquivos da instalação por script serão removidos.",
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    try {
+      const result = await api<{ message?: string }>("/api/app/uninstall", { method: "POST", body: {} });
+      toast(result.message || "Desinstalação iniciada.", "success", 9000);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Falha ao desinstalar.", "error", 9000);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card
+        wide
+        title="Vesper"
+        subtitle="Estúdio local de aparência para GNOME / Bluefin. Nada sai da máquina: o servidor escuta apenas em loopback."
+        aside={<Pill>v{String(app.version ?? "?")}</Pill>}
+      >
+        <ul className="grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+          {FEATURES.map((feature) => (
+            <li key={feature} className="flex gap-2">
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />
+              {feature}
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card
+        title="Instalar e remover"
+        subtitle="O AppImage pode ser atualizado baixando um novo release e mantendo o arquivo anterior como reserva."
+      >
+        <div className="grid gap-2">
+          <Note>
+            Projeto independente, baseado no snapshot do Bluefin Live Studio 1.0.11; créditos e
+            licenças em NOTICE.md (GPL-3.0-or-later).
+          </Note>
+          {app.installed ? (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button variant="danger" onClick={() => void uninstall()} disabled={busy}>
+                {busy ? "Removendo…" : "Desinstalar Vesper"}
+              </Button>
+              <Note>Instalação por script detectada neste sistema.</Note>
+            </div>
+          ) : (
+            <Note>Instalação via AppImage: para remover, apague o AppImage e a pasta de dados do usuário.</Note>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Dados e privacidade" subtitle="Onde ficam as preferências e os arquivos gerados.">
+        <div className="grid gap-2 text-xs leading-relaxed text-slate-400">
+          <code className="rounded bg-slate-950/70 px-2 py-1">~/.config/vesper-studio</code>
+          <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/share/vesper-studio</code>
+          <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/state/vesper-studio</code>
+          <Note>
+            Temas autorais gerados em ~/.local/share/themes; presets e backups em ~/.local/state.
+          </Note>
+        </div>
+      </Card>
+    </div>
+  );
+}

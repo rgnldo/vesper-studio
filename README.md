@@ -133,20 +133,33 @@ após os testes. A publicação precisa de Actions habilitado no repositório.
 
 ## Desenvolvimento
 
+O projeto segue o fluxo do ArrumAI: interface **React 19 + TypeScript + Vite +
+Tailwind 4** (`src/`), janela nativa **Tauri 2 / Rust** (`src-tauri/`) e backend
+local em Python (`app/`), embutido como sidecar nesta fase. O build de produção
+é `build.sh` → `Vesper-x86_64.AppImage` + `SHA256SUMS`.
+
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
+npm ci                 # dependências da interface
+npm run build          # tsc --noEmit + vite build -> app/static
+npx vitest run         # testes da interface
+python3 -m venv .venv && . .venv/bin/activate
 pip install -r packaging/requirements-build.txt
 python -m unittest discover -s tests -v
 python -m unittest discover -s tools -p 'test_*.py' -v
-python packaging/launcher.py --serve
-bash packaging/build-appimage.sh
+python packaging/launcher.py --serve      # dev: backend + React em /static (abra a URL)
+bash build.sh          # AppImage: PyInstaller (sidecar) + cargo build + mksquashfs zstd
 ```
 
-O build exige `curl`, `sha256sum`, `flock`, `desktop-file-validate`, `mksquashfs`
-e as dependências do AppImage tool. O tool de build tem checksum fixado;
-se o upstream substituir o arquivo `continuous`, o build falha até revisão do
-novo hash. Refaça builds em checkout limpo; o script não apaga AppDirs existentes.
+Desenvolvimento com recarga ao vivo: `npm run dev` (Vite em `http://localhost:1420`,
+proxy de `/api` para `VESPER_API`, padrão `http://127.0.0.1:8765`) e, em outro
+terminal, `python packaging/launcher.py --serve`; ou `cargo run --manifest-path
+src-tauri/Cargo.toml` (o binário Tauri sobe o backend e abre a janela nativa).
+
+O build exige `curl`, `sha256sum`, `desktop-file-validate`, `mksquashfs` com zstd,
+Node 22+, Rust estável com `cargo`, PyInstaller/Pillow e, para o Tauri,
+`libwebkit2gtk-4.1-dev`, `libgtk-3-dev` e `librsvg2-dev`. O runtime AppImage
+(type2) tem checksum fixado em `build.sh`; se o upstream substituir o arquivo
+`continuous`, o build falha até revisão do novo hash.
 
 Fluxo de manutenção:
 

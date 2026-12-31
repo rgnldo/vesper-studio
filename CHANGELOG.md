@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0
+
+- Interface reescrita em **React 19 + TypeScript + Vite + Tailwind 4**
+  (`src/`) no fluxo do ArrumAI: componentes por aba (Temas, Papéis de parede,
+  Aplicativos, Sobre), toasts, rascunho de tema com "Aplicar alterações" e
+  prévias dos temas autorais. O bundle antigo (`app.js`, `index.html`,
+  `style.css`) foi removido; o build vai para `app/static`.
+- Janela nativa **Tauri 2 (Rust)** em `src-tauri/`: o AppImage tem como AppRun
+  o binário `vesper`, que sobe o backend local como sidecar, abre a janela
+  apontando para ele (sem navegador externo) e o encerra ao fechar.
+- Novo `build.sh`: `npm ci && npm run build`, backend PyInstaller como sidecar,
+  `cargo build --release`, AppImage com runtime type2 + `mksquashfs` zstd e
+  `SHA256SUMS` — release publica `Vesper-x86_64.AppImage` e `SHA256SUMS`.
+- Testes: `vitest` para a interface (`src/lib/format.test.ts`), smoke test do
+  AppImage extrai o pacote e exercita o runtime embutido sem display; o CI
+  instala Node/Rust/WebKitGTK e valida a versão em `server.py`, `package.json`,
+  `src-tauri/Cargo.toml` e `src-tauri/tauri.conf.json`.
+- O backend Python (`app/*.py`) permanece como sidecar nesta fase; portar as
+  rotas `/api/*` para comandos Tauri em Rust é a próxima fase.
+
 ## 0.1.19
 
 - AppImage: processos do sistema (`gnome-shell`, `gsettings`, `dconf`,

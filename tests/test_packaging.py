@@ -139,9 +139,10 @@ class PackagingTests(unittest.TestCase):
         # do AppDir em usr/share/icons; o atalho Icon=vesper-studio depende disso.
         desktop = (ROOT / "packaging/vesper-studio.desktop").read_text()
         self.assertIn("Icon=vesper-studio", desktop)
-        script = (ROOT / "packaging/build-appimage.sh").read_text()
-        self.assertIn('usr/share/icons/hicolor', script)
-        self.assertIn("$ICON_THEME/scalable/apps/vesper-studio.svg", script)
+        script = (ROOT / "build.sh").read_text()
+        self.assertIn("usr/share/icons/hicolor", script)
+        self.assertIn("scalable/apps/vesper-studio.svg", script)
+        self.assertIn("src-tauri", script)
         self.assertTrue((ROOT / "app/static/icon.svg").is_file())
         for size in (48, 64, 128, 256, 512):
             self.assertTrue((ROOT / f"app/static/icons/icon-{size}.png").is_file())
