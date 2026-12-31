@@ -44,7 +44,7 @@ import tweaks as tweaks_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.16"
+VERSION = "0.1.17"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))

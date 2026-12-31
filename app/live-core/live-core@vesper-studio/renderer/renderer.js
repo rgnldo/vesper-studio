@@ -144,6 +144,7 @@ var HanabiRenderer = GObject.registerClass(
           commandLine.set_exit_status(1);
         }
       });
+      this.connect("shutdown", () => this.stopPlayback());
       extSettings?.connect("changed", (settings, key) => {
         switch (key) {
           case "video-path":
@@ -429,7 +430,11 @@ var HanabiRenderer = GObject.registerClass(
       }
       if (!widget)
         return null;
-      if (useGstGL) {
+      // O gtk4paintablesink já renderiza via GL por conta própria; embrulhá-lo
+      // no glsinkbin não é necessário e está associado ao panic cross-thread
+      // do gst-plugin-gtk4 no teardown ("Value accessed from different thread
+      // than where it was created"). Só o clappersink usa o glsinkbin.
+      if (useGstGL && this.gstImplName === "clappersink") {
         const glsink = Gst.ElementFactory.make("glsinkbin", "glsinkbin");
         if (glsink) {
           this.gstImplName = `glsinkbin + ${this.gstImplName}`;
@@ -590,7 +595,11 @@ var HanabiRenderer = GObject.registerClass(
       this.gstWarningTimes.push(now);
       if (this.gstWarningTimes.length >= 2) {
         console.warn("Falhas repetidas do GStreamer; encerrando para reiniciar o renderer.");
-        this.quit();
+        this.stopPlayback();
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+          this.quit();
+          return GLib.SOURCE_REMOVE;
+        });
         return;
       }
       if (this.play && this.playing) {
@@ -599,6 +608,37 @@ var HanabiRenderer = GObject.registerClass(
         } catch (e) {
           console.warn(e);
         }
+      }
+    }
+    stopPlayback() {
+      // Para o pipeline na thread principal antes do processo sair. Deixar o
+      // GstPlay/gtk4paintablesink ser finalizado no teardown do GApplication
+      // faz o gst-plugin-gtk4 abortar com SIGABRT ("Value accessed from
+      // different thread than where it was created").
+      if (this.playbackStopped)
+        return;
+      this.playbackStopped = true;
+      if (this.play) {
+        try {
+          this.play.pause();
+        } catch (e) {
+          console.warn(e);
+        }
+        try {
+          this.play.stop();
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      this.play = null;
+      this.adapter = null;
+      if (this.media) {
+        try {
+          this.media.pause();
+        } catch (e) {
+          console.warn(e);
+        }
+        this.media = null;
       }
     }
     setAutoWallpaper() {

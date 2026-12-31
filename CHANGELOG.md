@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.17
+
+- Live Core: corrige o aborto do renderer (`gst-plugin-gtk4`/GstPlay, SIGABRT
+  "Value accessed from different thread than where it was created") ao sair da
+  sessão ou após retomar da suspensão. O pipeline do GStreamer é parado na
+  thread principal antes do encerramento e o `gtk4paintablesink` passa a ser
+  usado sem o `glsinkbin`.
+
 ## 0.1.16
 
 - Escolha **Por intervalo** ou **Somente a cada login** separadamente para
