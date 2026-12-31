@@ -126,4 +126,4 @@ if (( removed == 0 )); then
 else
   echo "Foram removidos os arquivos do webapp, atalho no menu, ícone, servidor local e cache."
 fi
-echo "Preservados: seus temas, papéis de parede, o XML de rotação, o GNOME Tweaks (AppImage e registro no AppManager) e o código-fonte do projeto."
+echo "Preservados: seus temas, papéis de parede, o XML de rotação e o código-fonte do projeto."

@@ -277,10 +277,7 @@ fi
 missing=0
 for required in \
   "$APP_SRC/server.py" \
-  "$APP_SRC/tweaks.py" \
   "$APP_SRC/static/index.html" \
-  "$APP_SRC/static/app.js" \
-  "$APP_SRC/static/style.css" \
   "$APP_SRC/static/icon.svg" \
   "$APP_SRC/static/icons/icon-192.png" \
   "$APP_SRC/static/icons/icon-512.png" \
