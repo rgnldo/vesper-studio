@@ -1,0 +1,27 @@
+{
+  "name": "Vesper Catppuccin Mocha",
+  "author": "Vesper",
+  "version": 1,
+  "appearance": "dark",
+  "description": "Paleta Catppuccin Mocha (base #1e1e2e, mauve #cba6f7) interpretada pelo Vesper.",
+  "translucency": 1.0,
+  "theme": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4",
+    "surface": "#313244",
+    "surface_alt": "#45475a",
+    "headerbar": "#181825",
+    "sidebar": "#181825",
+    "muted_foreground": "#a6adc8",
+    "border": "#45475a",
+    "primary": "#cba6f7",
+    "primary_foreground": "#11111b",
+    "selection": "#f5c2e7",
+    "selection_foreground": "#11111b",
+    "warning": "#f9e2af",
+    "orange": "#fab387",
+    "error": "#f38ba8",
+    "success": "#a6e3a1",
+    "info": "#89b4fa"
+  }
+}

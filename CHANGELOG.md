@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.18
+
+- Temas autorais Vesper: catálogo em JSON (Nord, Catppuccin Mocha, Catppuccin
+  Latte e Liquid Glass) na aba Temas, com botões para gerar e aplicar. O CSS
+  do GNOME Shell é recolorido a partir do tema padrão do sistema (cobertura
+  total das classes) e a camada GTK 4/libadwaita usa `@define-color` e as
+  variáveis do libadwaita. Temas do usuário podem ser adicionados em
+  `~/.config/vesper-studio/themes/<família>/<variante>.json`.
+- Blur my Shell embutido: clone da extensão do sistema (GPL-3.0) com preset
+  capturado da configuração atual, instalado em
+  `~/.local/share/gnome-shell/extensions` com botão para reinstalar e ativar.
+  A cópia do usuário substitui a extensão do sistema no próximo login.
+- A lista de temas GTK ignora temas somente GTK 3 (legado), como Default e
+  Emacs do sistema; só entram temas com camada GTK 4.
+
 ## 0.1.17
 
 - Live Core: corrige o aborto do renderer (`gst-plugin-gtk4`/GstPlay, SIGABRT

@@ -1,0 +1,27 @@
+{
+  "name": "Vesper Catppuccin Latte",
+  "author": "Vesper",
+  "version": 1,
+  "appearance": "light",
+  "description": "Paleta Catppuccin Latte (base #eff1f5, mauve #8839ef) interpretada pelo Vesper.",
+  "translucency": 1.0,
+  "theme": {
+    "background": "#eff1f5",
+    "foreground": "#4c4f69",
+    "surface": "#e6e9ef",
+    "surface_alt": "#dce0e8",
+    "headerbar": "#e6e9ef",
+    "sidebar": "#dce0e8",
+    "muted_foreground": "#6c6f85",
+    "border": "#bcc0cc",
+    "primary": "#8839ef",
+    "primary_foreground": "#eff1f5",
+    "selection": "#ccd0da",
+    "selection_foreground": "#4c4f69",
+    "warning": "#df8e1d",
+    "orange": "#fe640b",
+    "error": "#d20f39",
+    "success": "#40a02b",
+    "info": "#1e66f5"
+  }
+}

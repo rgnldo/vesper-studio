@@ -7,9 +7,10 @@ PYTHON="${PYTHON:-python3}"
 VERSION="$("$PYTHON" -c 'import ast; t=ast.parse(open("app/server.py").read()); print(next(n.value.value for n in t.body if isinstance(n,ast.Assign) and any(isinstance(a,ast.Name) and a.id=="VERSION" for a in n.targets)))')"
 mkdir -p build dist
 "$PYTHON" -m PyInstaller --noconfirm --clean --onedir \
-    --name vesper-studio --paths app --hidden-import server --hidden-import tweaks \
+    --name vesper-studio --paths app --hidden-import server --hidden-import tweaks --hidden-import authorial_themes \
     --hidden-import PIL.Image --hidden-import PIL.ImageOps --hidden-import certifi \
     --add-data "$ROOT/app/static:static" --add-data "$ROOT/app/live-core:live-core" \
+    --add-data "$ROOT/app/themes:themes" --add-data "$ROOT/app/blur-my-shell:blur-my-shell" \
     --distpath build/frozen --workpath build/pyinstaller --specpath build \
     packaging/launcher.py
 APPDIR="$ROOT/build/Vesper.AppDir"

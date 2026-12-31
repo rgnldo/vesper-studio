@@ -32,6 +32,7 @@ jobs:
           bash -n packaging/AppRun packaging/build-appimage.sh
           desktop-file-validate packaging/vesper-studio.desktop
           glib-compile-schemas --strict --dry-run app/live-core/live-core@vesper-studio
+          glib-compile-schemas --strict --dry-run app/blur-my-shell/blur-my-shell@aunetx/schemas
       - name: Validate release version
         if: startsWith(github.ref, 'refs/tags/')
         env:

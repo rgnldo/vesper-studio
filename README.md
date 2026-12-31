@@ -79,6 +79,20 @@ O modo `--appimage-extract` é outra opção. Fechar a aba não encerra o servid
 use `--stop`. O AppRun mantém uma cópia versionada do runtime no diretório de
 dados para o servidor não depender da montagem temporária do AppImage.
 
+### Temas autorais Vesper e Blur my Shell
+
+Na aba **Temas**, a seção **Temas autorais Vesper** gera e aplica paletas
+próprias (Nord, Catppuccin Mocha, Catppuccin Latte e Liquid Glass): o CSS do
+GNOME Shell é recolorido a partir do tema padrão instalado (cobertura total
+das classes) e a camada GTK 4/libadwaita usa `@define-color` e variáveis do
+libadwaita. Os temas gerados ficam em `~/.local/share/themes/`; temas próprios
+podem ser adicionados em `~/.config/vesper-studio/themes/<família>/<variante>.json`.
+
+A seção **Blur my Shell (embutido)** instala um clone da extensão do sistema
+com um preset da configuração atual (`dconf`); a cópia do usuário em
+`~/.local/share/gnome-shell/extensions/` tem prioridade sobre a do sistema e é
+carregada no próximo login.
+
 ## Requisitos e limites
 
 - Linux x86_64. O pipeline preparado usa Ubuntu 22.04 (glibc 2.35 ou superior).

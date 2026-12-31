@@ -1,0 +1,27 @@
+{
+  "name": "Vesper Nord",
+  "author": "Vesper",
+  "version": 1,
+  "appearance": "dark",
+  "description": "Paleta Nord (Polar Night, Snow Storm, Frost e Aurora) interpretada pelo Vesper.",
+  "translucency": 1.0,
+  "theme": {
+    "background": "#2e3440",
+    "foreground": "#eceff4",
+    "surface": "#3b4252",
+    "surface_alt": "#434c5e",
+    "headerbar": "#2e3440",
+    "sidebar": "#2b303b",
+    "muted_foreground": "#a3acb9",
+    "border": "#4c566a",
+    "primary": "#88c0d0",
+    "primary_foreground": "#2e3440",
+    "selection": "#5e81ac",
+    "selection_foreground": "#eceff4",
+    "warning": "#ebcb8b",
+    "orange": "#d08770",
+    "error": "#bf616a",
+    "success": "#a3be8c",
+    "info": "#81a1c1"
+  }
+}

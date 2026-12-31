@@ -41,10 +41,11 @@ _APP_DIR = Path(__file__).resolve().parent
 if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
 import tweaks as tweaks_manager  # noqa: E402
+import authorial_themes as authorial_manager  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.17"
+VERSION = "0.1.18"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -196,6 +197,17 @@ EXTENSIONS_DIR = Path(
 ) / "gnome-shell" / "extensions"
 HANABI_DIR = EXTENSIONS_DIR / HANABI_UUID
 LIVECORE_BUNDLE_DIR = Path(__file__).resolve().parent / "live-core" / HANABI_UUID
+
+# Blur my Shell embutido: clone da extensão do sistema (GPL-3.0) com um preset
+# capturado da configuração atual do dconf. A cópia do usuário substitui a do
+# sistema no próximo login (mesmo UUID tem prioridade no diretório do usuário).
+BLURMY_UUID = "blur-my-shell@aunetx"
+BLURMY_DIR = EXTENSIONS_DIR / BLURMY_UUID
+BLURMY_SYSTEM_DIR = Path("/usr/share/gnome-shell/extensions") / BLURMY_UUID
+BLURMY_BUNDLE_ROOT = Path(__file__).resolve().parent / "blur-my-shell"
+BLURMY_BUNDLE_DIR = BLURMY_BUNDLE_ROOT / BLURMY_UUID
+BLURMY_PRESET = BLURMY_BUNDLE_ROOT / "preset.dconf"
+BLURMY_DCONF_PATH = "/org/gnome/shell/extensions/blur-my-shell/"
 USER_SCHEMAS_DIR = Path(
     os.environ.get("XDG_DATA_HOME") or (HOME / ".local/share")
 ) / "glib-2.0" / "schemas"
@@ -747,8 +759,10 @@ def scan_themes() -> dict:
         for child in children:
             if not child.is_dir():
                 continue
-            has_gtk = (child / "gtk-3.0").is_dir() or (child / "gtk-4.0").is_dir()
-            if has_gtk:
+            # Temas só com GTK 3 (legado, ex.: Default/Emacs do sistema) ficam
+            # de fora da lista: o GNOME atual usa GTK 4/libadwaita e o Shell,
+            # que não são afetados por eles. Só temas com camada GTK 4 entram.
+            if (child / "gtk-4.0").is_dir():
                 gtk.append({"name": child.name, "source": source, "path": str(child)})
             if (child / "gnome-shell" / "gnome-shell.css").is_file():
                 compat = shell_theme_compatibility(child)
@@ -1506,6 +1520,214 @@ def github_latest_release(repo: str, timeout: int = 25) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def authorial_generate(payload: dict) -> dict:
+    """Gera e instala um tema autoral Vesper (Shell + camada GTK 4/libadwaita).
+
+    O tema vira um diretório comum em ~/.local/share/themes/<Nome> e entra na
+    lista normal de temas; nada é aplicado automaticamente.
+    """
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    theme_id = str(payload.get("id", "")).strip()
+    try:
+        info = authorial_manager.generate_theme(
+            theme_id, install_dir=authorial_manager.INSTALL_DIR
+        )
+    except authorial_manager.AuthorialThemeError as exc:
+        raise AppError(str(exc), 400) from exc
+    except OSError as exc:
+        raise AppError(f"Falha ao gerar o tema autoral: {exc}", 500) from exc
+    compat = shell_theme_compatibility(Path(info["path"]))
+    if not compat.get("compatible"):
+        raise AppError(
+            "O tema autoral gerado não passou na verificação de compatibilidade "
+            f"com o GNOME Shell: {compat.get('reason')}",
+            500,
+        )
+    return {
+        "theme": {**info, "coverage": compat.get("coverage")},
+        "message": (
+            f"Tema autoral “{info['name']}” gerado e instalado "
+            f"({compat.get('coverage')}% dos estilos do GNOME Shell). "
+            "Selecione-o na lista de temas para aplicar."
+        ),
+        "state": build_state(),
+    }
+
+
+def authorial_apply(payload: dict) -> dict:
+    """Gera (se preciso) e aplica um tema autoral Vesper: Shell + GTK 4 + estilo."""
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    theme_id = str(payload.get("id", "")).strip()
+    entry = next(
+        (item for item in authorial_manager.catalog_state() if item["id"] == theme_id),
+        None,
+    )
+    if entry is None:
+        raise AppError("Tema autoral não encontrado.", 404)
+    name = entry["name"]
+    if not entry["installed"]:
+        try:
+            info = authorial_manager.generate_theme(
+                theme_id, install_dir=authorial_manager.INSTALL_DIR
+            )
+        except authorial_manager.AuthorialThemeError as exc:
+            raise AppError(str(exc), 400) from exc
+        except OSError as exc:
+            raise AppError(f"Falha ao gerar o tema autoral: {exc}", 500) from exc
+        name = info["name"]
+    result = apply_theme(
+        {
+            "gtk_theme": name,
+            "shell_theme": name,
+            "color_scheme": "prefer-dark" if entry["appearance"] == "dark" else "prefer-light",
+        }
+    )
+    result["message"] = (
+        f"Tema autoral “{name}” aplicado (Shell + GTK 4/libadwaita, "
+        f"{'escuro' if entry['appearance'] == 'dark' else 'claro'})."
+    )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Blur my Shell embutido (clone + preset da configuração atual)
+# ---------------------------------------------------------------------------
+
+
+def blurmy_bundled() -> bool:
+    return (BLURMY_BUNDLE_DIR / "metadata.json").is_file()
+
+
+def blurmy_user_installed() -> bool:
+    return (BLURMY_DIR / "metadata.json").is_file() and not BLURMY_DIR.is_symlink()
+
+
+def blurmy_system_installed() -> bool:
+    return (BLURMY_SYSTEM_DIR / "metadata.json").is_file()
+
+
+def blurmy_settings_present() -> bool:
+    """Já existe configuração do Blur my Shell no dconf do usuário?"""
+    try:
+        res = subprocess.run(
+            ["dconf", "dump", BLURMY_DCONF_PATH],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # na dúvida, não sobrescreve nada
+    if res.returncode != 0:
+        return True
+    return bool((res.stdout or "").strip())
+
+
+def blurmy_apply_preset() -> bool:
+    """Carrega o preset embutido (configuração atual) no dconf do usuário."""
+    if DRY_RUN or not BLURMY_PRESET.is_file():
+        return False
+    try:
+        res = subprocess.run(
+            ["dconf", "load", BLURMY_DCONF_PATH],
+            input=BLURMY_PRESET.read_text(encoding="utf-8"),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return res.returncode == 0
+
+
+def blurmy_enable() -> bool:
+    if DRY_RUN:
+        return False
+    try:
+        return run_cmd(
+            ["gnome-extensions", "enable", BLURMY_UUID], check=False, timeout=20
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def blurmy_install_extension(seed_preset: bool = True) -> dict:
+    """Instala o clone embutido na pasta de extensões do usuário.
+
+    A cópia do usuário tem prioridade sobre a versão do sistema (mesmo UUID)
+    e só é carregada pelo Shell no próximo login. Se ainda não houver
+    configuração do Blur my Shell no dconf, aplica o preset capturado.
+    """
+    info = {"installed": False, "seeded": False}
+    if DRY_RUN or not blurmy_bundled():
+        return info
+    try:
+        if BLURMY_DIR.is_symlink() or BLURMY_DIR.is_file():
+            BLURMY_DIR.unlink()
+        elif BLURMY_DIR.exists():
+            shutil.rmtree(BLURMY_DIR)
+        BLURMY_DIR.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(BLURMY_BUNDLE_DIR, BLURMY_DIR)
+        info["installed"] = True
+    except OSError:
+        return info
+    if seed_preset and not blurmy_settings_present():
+        info["seeded"] = blurmy_apply_preset()
+    return info
+
+
+def blurmy_ensure_installed() -> None:
+    """Instala o clone embutido se ainda não houver cópia do usuário."""
+    if blurmy_bundled() and not blurmy_user_installed():
+        blurmy_install_extension(seed_preset=True)
+
+
+def blurmy_state() -> dict:
+    bundled = blurmy_bundled()
+    installed = blurmy_user_installed()
+    system = blurmy_system_installed()
+    enabled = BLURMY_UUID in shell_enabled_extensions()
+    return {
+        "uuid": BLURMY_UUID,
+        "bundled": bundled,
+        "installed": installed,
+        "system_installed": system,
+        "enabled": enabled,
+        "active": enabled and (installed or system),
+        "needs_relogin": installed,
+        "preset_available": BLURMY_PRESET.is_file(),
+        "settings_present": blurmy_settings_present(),
+    }
+
+
+def blurmy_install_action(payload: dict) -> dict:
+    """Instala/reativa o clone embutido do Blur my Shell e aplica o preset."""
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    if not blurmy_bundled():
+        raise AppError("O clone embutido do Blur my Shell está ausente neste pacote.", 500)
+    apply_preset = payload.get("preset", True) is not False
+    info = blurmy_install_extension(seed_preset=False)
+    if not info["installed"]:
+        raise AppError("Não foi possível instalar o clone embutido do Blur my Shell.", 500)
+    preset_ok = blurmy_apply_preset() if apply_preset else False
+    enabled = blurmy_enable() if payload.get("enable", True) is not False else False
+    state = blurmy_state()
+    parts = ["Clone do Blur my Shell instalado na pasta do usuário"]
+    if preset_ok:
+        parts.append("preset da configuração atual aplicado")
+    if enabled or state["enabled"]:
+        parts.append("extensão ativa")
+    parts.append("saia e entre novamente na sessão para o Shell carregar a cópia do usuário")
+    return {
+        "message": "; ".join(parts) + ".",
+        "blurmy": state,
+        "preset_applied": bool(preset_ok),
+        "state": build_state(),
+    }
+
+
 def build_state() -> dict:
     installed = UNINSTALLER.is_file()
     return {
@@ -1522,11 +1744,13 @@ def build_state() -> dict:
             "current": current_theme(),
             "feed": theme_feed_state(),
             "options": scan_themes(),
+            "authorial": authorial_manager.catalog_state(),
             "factory": FACTORY_THEME,
         },
         "wallpaper": wallpaper_state(),
         "library_config": read_library_config(),
         "live_wallpaper": live_wallpaper_state(),
+        "blurmy": blurmy_state(),
         "gdm": gdm_state(),
     }
 
@@ -3490,6 +3714,12 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = apply_live_wallpaper(payload)
                 elif route == "/api/theme-feed/install":
                     result = theme_feed_install(payload)
+                elif route == "/api/authorial-themes/generate":
+                    result = authorial_generate(payload)
+                elif route == "/api/authorial-themes/apply":
+                    result = authorial_apply(payload)
+                elif route == "/api/blurmy/install":
+                    result = blurmy_install_action(payload)
                 elif route == "/api/tweaks/update":
                     result = tweaks_manager.tweaks_update(payload)
                 elif route == "/api/app/uninstall":
@@ -3527,6 +3757,9 @@ def main() -> int:
         renderer_changed = livecore_update_script("renderer/renderer.js")
         if changed or renderer_changed:
             print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
+
+    # Garante o clone embutido do Blur my Shell (com preset da configuração atual).
+    blurmy_ensure_installed()
 
     watchdog_stop = threading.Event()
     threading.Thread(

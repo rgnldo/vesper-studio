@@ -1,0 +1,27 @@
+{
+  "name": "Vesper Liquid Glass",
+  "author": "Vesper",
+  "version": 1,
+  "appearance": "dark",
+  "description": "Tema autoral translúcido: vidro azul-profundo, superfícies com alfa e destaque azul-céu.",
+  "translucency": 0.86,
+  "theme": {
+    "background": "#10151f",
+    "foreground": "#eaf2ff",
+    "surface": "#1a2435",
+    "surface_alt": "#22304a",
+    "headerbar": "#0d1420",
+    "sidebar": "#0d1420",
+    "muted_foreground": "#9fb3d1",
+    "border": "#3f5878",
+    "primary": "#7dd3fc",
+    "primary_foreground": "#0b1220",
+    "selection": "#38bdf8",
+    "selection_foreground": "#0b1220",
+    "warning": "#fde68a",
+    "orange": "#fdba74",
+    "error": "#fb7185",
+    "success": "#6ee7b7",
+    "info": "#93c5fd"
+  }
+}

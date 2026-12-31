@@ -1755,6 +1755,124 @@ function renderThemeFeed() {
   $("#theme-feed-status").textContent = `${feed.filter((item) => item.compatible).length} compatíveis`;
 }
 
+function renderAuthorialThemes() {
+  const list = state?.theme?.authorial || [];
+  const container = $("#authorial-themes");
+  if (!container) return;
+  container.innerHTML = "";
+  const fragment = document.createDocumentFragment();
+  for (const item of list) {
+    const card = document.createElement("article");
+    card.className = "theme-feed-card";
+    const swatches = (item.swatches || [])
+      .map(
+        (hex) =>
+          `<span title="${escapeHtml(hex)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;border:1px solid rgba(127,127,127,.45);background:${escapeHtml(hex)}"></span>`,
+      )
+      .join("");
+    const action = item.installed
+      ? `<button type="button" class="btn primary" data-authorial-apply="${escapeHtml(item.id)}">Aplicar</button>
+         <button type="button" class="btn ghost" data-authorial-generate="${escapeHtml(item.id)}">Gerar novamente</button>`
+      : `<button type="button" class="btn primary" data-authorial-generate="${escapeHtml(item.id)}">Gerar tema</button>`;
+    card.innerHTML = `
+      <div class="theme-feed-body">
+        <div class="theme-feed-head"><strong>${escapeHtml(item.name)}</strong></div>
+        <div style="margin:6px 0 4px">${swatches}</div>
+        <p>${escapeHtml(item.description || "")}</p>
+        <small>${escapeHtml(item.author || "Vesper")} · ${item.appearance === "light" ? "Claro" : "Escuro"}${item.installed ? " · Gerado" : ""}</small>
+        <div class="theme-feed-actions">${action}</div>
+      </div>`;
+    fragment.append(card);
+  }
+  container.append(fragment);
+  const status = $("#authorial-status");
+  if (status) status.textContent = `${list.filter((item) => item.installed).length}/${list.length} gerados`;
+}
+
+async function generateAuthorialTheme(id, button) {
+  const previousLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "Gerando…";
+  try {
+    const result = await api("/api/authorial-themes/generate", { method: "POST", body: { id } });
+    state = result.state;
+    if (!draftThemeDirty) setDraftThemeFromState();
+    renderThemes();
+    renderThemeFeed();
+    renderAuthorialThemes();
+    showToast(result.message || "Tema autoral gerado.", "success", 9000);
+  } catch (error) {
+    showToast(error.message, "error", 9000);
+    button.disabled = false;
+    button.textContent = previousLabel;
+  }
+}
+
+async function applyAuthorialTheme(id, button) {
+  const previousLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "Aplicando…";
+  try {
+    const result = await api("/api/authorial-themes/apply", { method: "POST", body: { id } });
+    state = result.state;
+    setDraftThemeFromState();
+    if (typeof rotationDirty !== "undefined" && !rotationDirty) syncRotationDraftFromState();
+    renderAll();
+    showToast(result.message || "Tema autoral aplicado.", "success", 9000);
+  } catch (error) {
+    showToast(error.message, "error", 9000);
+    button.disabled = false;
+    button.textContent = previousLabel;
+  }
+}
+
+function renderBlurMy() {
+  const info = state?.blurmy;
+  const status = $("#blurmy-status");
+  const box = $("#blurmy-actions");
+  if (!status || !box) return;
+  if (!info) {
+    status.textContent = "—";
+    box.innerHTML = "";
+    return;
+  }
+  let label = "Não instalado";
+  if (info.active && info.installed) label = "Ativo (clone do usuário)";
+  else if (info.active) label = "Ativo (extensão do sistema)";
+  else if (info.installed) label = "Instalado (aguardando login)";
+  else if (info.enabled) label = "Ativado";
+  status.textContent = label;
+  const buttonLabel =
+    info.active && info.installed
+      ? "Reinstalar e aplicar preset"
+      : info.active
+        ? "Instalar clone e aplicar preset"
+        : "Instalar, ativar e aplicar preset";
+  const note = info.installed
+    ? "Clone do usuário instalado — o Shell o carrega no próximo login."
+    : info.enabled
+      ? "Usando a extensão do sistema; instale o clone para fixar o preset embutido."
+      : "Extensão desativada — use o botão para instalar e ativar.";
+  box.innerHTML = `<span class="hint" style="align-self:center;margin-right:auto">${escapeHtml(note)}</span>
+    <button type="button" class="btn primary" data-blurmy-install>${escapeHtml(buttonLabel)}</button>`;
+}
+
+async function installBlurMy(button) {
+  const previousLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "Aplicando…";
+  try {
+    const result = await api("/api/blurmy/install", { method: "POST", body: { preset: true, enable: true } });
+    state = result.state;
+    renderAll();
+    showToast(result.message || "Blur my Shell instalado.", "success", 10000);
+  } catch (error) {
+    showToast(error.message, "error", 9000);
+    button.disabled = false;
+    button.textContent = previousLabel;
+  }
+}
+
 async function installCuratedTheme(id, button) {
   const previousLabel = button.textContent;
   button.disabled = true;
@@ -1765,6 +1883,7 @@ async function installCuratedTheme(id, button) {
     if (!draftThemeDirty) setDraftThemeFromState();
     renderThemes();
     renderThemeFeed();
+    renderAuthorialThemes();
     showToast(result.message || "Tema instalado.", "success", 9000);
   } catch (error) {
     showToast(error.message, "error", 9000);
@@ -1957,6 +2076,8 @@ function renderAll() {
   if (!state) return;
   renderThemes();
   renderThemeFeed();
+  renderAuthorialThemes();
+  renderBlurMy();
   renderWallpaperHero();
   renderRotation();
   renderLiveWallpaper();
@@ -2046,6 +2167,23 @@ function bindEvents() {
     const button = event.target.closest("[data-feed-install]");
     if (!button || button.disabled) return;
     installCuratedTheme(button.dataset.feedInstall, button);
+  });
+
+  $("#authorial-themes").addEventListener("click", (event) => {
+    const applyButton = event.target.closest("[data-authorial-apply]");
+    if (applyButton && !applyButton.disabled) {
+      applyAuthorialTheme(applyButton.dataset.authorialApply, applyButton);
+      return;
+    }
+    const button = event.target.closest("[data-authorial-generate]");
+    if (!button || button.disabled) return;
+    generateAuthorialTheme(button.dataset.authorialGenerate, button);
+  });
+
+  $("#blurmy-actions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-blurmy-install]");
+    if (!button || button.disabled) return;
+    installBlurMy(button);
   });
 
   $("#picture-options").addEventListener("change", changePictureOptions);
