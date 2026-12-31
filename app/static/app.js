@@ -1764,22 +1764,20 @@ function renderAuthorialThemes() {
   for (const item of list) {
     const card = document.createElement("article");
     card.className = "theme-feed-card";
-    const swatches = (item.swatches || [])
-      .map(
-        (hex) =>
-          `<span title="${escapeHtml(hex)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;border:1px solid rgba(127,127,127,.45);background:${escapeHtml(hex)}"></span>`,
-      )
-      .join("");
     const action = item.installed
       ? `<button type="button" class="btn primary" data-authorial-apply="${escapeHtml(item.id)}">Aplicar</button>
          <button type="button" class="btn ghost" data-authorial-generate="${escapeHtml(item.id)}">Gerar novamente</button>`
       : `<button type="button" class="btn primary" data-authorial-generate="${escapeHtml(item.id)}">Gerar tema</button>`;
+    const appearanceLabel = item.appearance === "light" ? "Claro" : "Escuro";
     card.innerHTML = `
+      <div class="theme-feed-thumb">
+        <img src="/api/authorial-themes/preview?id=${encodeURIComponent(item.id)}" alt="Prévia de ${escapeHtml(item.name)}" loading="lazy">
+        <span class="pill">${appearanceLabel}${item.installed ? " · gerado" : ""}</span>
+      </div>
       <div class="theme-feed-body">
         <div class="theme-feed-head"><strong>${escapeHtml(item.name)}</strong></div>
-        <div style="margin:6px 0 4px">${swatches}</div>
         <p>${escapeHtml(item.description || "")}</p>
-        <small>${escapeHtml(item.author || "Vesper")} · ${item.appearance === "light" ? "Claro" : "Escuro"}${item.installed ? " · Gerado" : ""}</small>
+        <small>${escapeHtml(item.author || "Vesper")} · Tema autoral · ${appearanceLabel}</small>
         <div class="theme-feed-actions">${action}</div>
       </div>`;
     fragment.append(card);
@@ -1868,6 +1866,24 @@ async function installBlurMy(button) {
     showToast(result.message || "Blur my Shell instalado.", "success", 10000);
   } catch (error) {
     showToast(error.message, "error", 9000);
+    button.disabled = false;
+    button.textContent = previousLabel;
+  }
+}
+
+async function resetShellTheme(button) {
+  const previousLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "Restaurando…";
+  try {
+    const result = await api("/api/theme/reset-shell", { method: "POST", body: {} });
+    state = result.state;
+    setDraftThemeFromState();
+    renderAll();
+    showToast(result.message || "Tema do Shell restaurado para o padrão.", "success", 8000);
+  } catch (error) {
+    showToast(error.message, "error", 7000);
+  } finally {
     button.disabled = false;
     button.textContent = previousLabel;
   }
@@ -2185,6 +2201,8 @@ function bindEvents() {
     if (!button || button.disabled) return;
     installBlurMy(button);
   });
+
+  $("#btn-reset-shell").addEventListener("click", (event) => resetShellTheme(event.currentTarget));
 
   $("#picture-options").addEventListener("change", changePictureOptions);
   $("#btn-bluefin-default").addEventListener("click", restoreBluefinWallpaper);

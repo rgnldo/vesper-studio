@@ -142,6 +142,31 @@ class AuthorialRecolorTests(unittest.TestCase):
         self.assertIn("#eaf2ff", css)
 
 
+class AuthorialPreviewTests(unittest.TestCase):
+    def test_preview_svg_is_valid_and_uses_palette(self):
+        import xml.etree.ElementTree as ET
+
+        for theme_id in BUILTIN_IDS:
+            svg = authorial.preview_for(theme_id)
+            self.assertTrue(svg.startswith("<svg"))
+            root = ET.fromstring(svg)
+            self.assertEqual(root.attrib.get("viewBox"), "0 0 320 200")
+            palette = authorial._load_definition(builtin_path(theme_id))["theme"]
+            for color in (
+                palette["background"], palette["primary"], palette["selection"],
+                palette["error"], palette["warning"], palette["success"],
+            ):
+                self.assertIn(color, svg, (theme_id, color))
+
+    def test_preview_for_unknown_theme_raises(self):
+        with self.assertRaises(authorial.AuthorialThemeError):
+            authorial.preview_for("nao/existe")
+
+    def test_liquid_glass_preview_has_glass_highlight(self):
+        svg = authorial.preview_for("liquid-glass/night")
+        self.assertIn('opacity="0.07"', svg)
+
+
 class AuthorialLayerTests(unittest.TestCase):
     def test_libadwaita_layer_has_named_colors_and_vars(self):
         definition = authorial._load_definition(builtin_path("nord/night"))

@@ -42,10 +42,11 @@ if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
 import tweaks as tweaks_manager  # noqa: E402
 import authorial_themes as authorial_manager  # noqa: E402
+from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.1.18"
+VERSION = "0.1.19"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -102,20 +103,6 @@ COLOR_SCHEMES = [
 # instalar). `asset_kind`: "local" (já no projeto), "release" (asset do último
 # release do GitHub) ou "source" (zip do código da última tag).
 THEME_ICON_FEED = [
-    {
-        "id": "viparu-brown",
-        "name": "Viparu-Brown",
-        "kind": "theme",
-        "source": "Projeto Vesper Studio",
-        "gnome": [51],
-        "url": "",
-        "asset_kind": "local",
-        "install_root": "themes",
-        "install_name": "Viparu-Brown",
-        "thumb": "/static/theme-thumbs/viparu-brown.svg",
-        "provides": "Shell + GTK/libadwaita",
-        "description": "Tema Shell + GTK/libadwaita já validado no projeto.",
-    },
     {
         "id": "adw-gtk3",
         "name": "adw-gtk3",
@@ -263,7 +250,11 @@ def run_cmd(args: list[str], check: bool = True, timeout: int = 20) -> subproces
     if dry_run_blocks(args):
         return subprocess.CompletedProcess(args, 0, "", "")
     try:
-        res = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        # Ambiente limpo: filhos do sistema não podem herdar o LD_LIBRARY_PATH
+        # do PyInstaller (ver child_env.py).
+        res = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout, env=external_env()
+        )
     except FileNotFoundError as exc:
         raise AppError(f"Comando não encontrado: {args[0]}", 500) from exc
     except subprocess.TimeoutExpired as exc:
@@ -415,9 +406,14 @@ def shell_version_info() -> dict:
     raw = ""
     try:
         res = subprocess.run(
-            ["gnome-shell", "--version"], capture_output=True, text=True, timeout=10
+            ["gnome-shell", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=external_env(),
         )
-        raw = (res.stdout or res.stderr or "").strip()
+        # Saída de erro (ex.: símbolo ausente por LD_LIBRARY_PATH) não é versão.
+        raw = (res.stdout or "").strip() if res.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         raw = ""
     match = re.search(r"(\d+)(?:\.(\d+))?", raw)
@@ -438,6 +434,7 @@ def shell_stock_classes() -> frozenset[str] | None:
             capture_output=True,
             text=True,
             timeout=15,
+            env=external_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -703,6 +700,7 @@ def _run_layer_script(theme_dir: Path, action: str) -> None:
                 capture_output=True,
                 text=True,
                 timeout=60,
+                env=external_env(),
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AppError(f"Falha ao {verb} a camada libadwaita de {theme_dir.name}: {exc}", 500)
@@ -1625,6 +1623,7 @@ def blurmy_settings_present() -> bool:
             capture_output=True,
             text=True,
             timeout=10,
+            env=external_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return True  # na dúvida, não sobrescreve nada
@@ -1644,6 +1643,7 @@ def blurmy_apply_preset() -> bool:
             capture_output=True,
             text=True,
             timeout=15,
+            env=external_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -1974,11 +1974,11 @@ def gdm_generate_poster(payload: dict) -> dict:
                 "-ss", "1" if is_video else "0", "-i", str(source),
                 "-frames:v", "1", "-q:v", "3", "-y", str(temporary),
             ]
-            res = subprocess.run(command, capture_output=True, timeout=60, check=False)
+            res = subprocess.run(command, capture_output=True, timeout=60, check=False, env=external_env())
             if is_video and (res.returncode != 0 or not temporary.is_file() or not temporary.stat().st_size):
                 # Vídeos curtos podem não ter quadro em 1 s; usa o início.
                 command[command.index("-ss") + 1] = "0"
-                res = subprocess.run(command, capture_output=True, timeout=60, check=False)
+                res = subprocess.run(command, capture_output=True, timeout=60, check=False, env=external_env())
             if res.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 0:
                 raise AppError("Não foi possível extrair um quadro do vídeo.", 500)
         else:
@@ -2032,6 +2032,7 @@ def gdm_install() -> dict:
             result = subprocess.run(
                 [pkexec, "/bin/sh", "-c", _gdm_install_script()],
                 input=GDM_POSTER.read_bytes(), capture_output=True, timeout=180, check=False,
+                env=external_env(),
             )
             result.stderr = (result.stderr or b"").decode(errors="replace")
         else:
@@ -2117,8 +2118,9 @@ def apply_theme(payload: dict) -> dict:
             409,
         )
 
-    # Temas completos (ex.: Viparu-Brown) incluem GTK 3/4 + camada libadwaita:
-    # escolher o tema no Shell já aplica o GTK correspondente, se instalado.
+    # Temas completos (Shell + GTK 4/libadwaita, como os autorais Vesper)
+    # incluem GTK 3/4 + camada libadwaita: escolher o tema no Shell já aplica
+    # o GTK correspondente, se instalado.
     auto_gtk = ""
     shell_value = updates.get("shell_theme", "")
     if shell_value and "gtk_theme" not in updates:
@@ -2201,6 +2203,24 @@ def reset_theme() -> dict:
         message += " A camada libadwaita foi removida e os apps modernos voltaram ao padrão."
     result["message"] = message
     return result
+
+
+def reset_shell_theme() -> dict:
+    """Restaura somente o tema do Shell para o padrão do GNOME (Adwaita).
+
+    Mantém o tema GTK, ícones, cursor, esquema claro/escuro e cor de destaque.
+    """
+    if not user_theme_schema_available():
+        return {
+            "message": "O tema do Shell já está no padrão do GNOME (User Themes indisponível).",
+            "state": build_state(),
+        }
+    gsettings_set_string("org.gnome.shell.extensions.user-theme", "name", "")
+    time.sleep(0.15)  # deixa o Shell/qualquer sincronizador reagir antes do estado
+    return {
+        "message": "Tema do Shell restaurado para o padrão do GNOME. GTK, ícones e cursor foram mantidos.",
+        "state": build_state(),
+    }
 
 
 def set_background_uris(uri: str, options: str | None = None) -> None:
@@ -2445,6 +2465,7 @@ def uninstall_app() -> dict:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
         close_fds=True,
+        env=external_env(),
     )
     return {
         "ok": True,
@@ -3419,11 +3440,11 @@ def _extract_video_thumbnail(source: Path) -> Path | None:
         str(temporary),
     ]
     try:
-        res = subprocess.run(command, capture_output=True, timeout=25, check=False)
+        res = subprocess.run(command, capture_output=True, timeout=25, check=False, env=external_env())
         if (res.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 0):
             # Vídeos muito curtos podem não ter quadro em 1s: tenta o início.
             command[command.index("-ss") + 1] = "0"
-            res = subprocess.run(command, capture_output=True, timeout=25, check=False)
+            res = subprocess.run(command, capture_output=True, timeout=25, check=False, env=external_env())
         if res.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 0:
             return None
         os.replace(temporary, target)
@@ -3597,6 +3618,20 @@ class StudioHandler(BaseHTTPRequestHandler):
             if route == "/api/state":
                 self._send_json({"ok": True, "state": build_state()})
                 return
+            if route == "/api/authorial-themes/preview":
+                theme_id = (parse_qs(parsed.query).get("id") or [""])[0]
+                try:
+                    svg = authorial_manager.preview_for(theme_id)
+                except authorial_manager.AuthorialThemeError:
+                    self._send_json({"ok": False, "error": "Tema autoral não encontrado."}, 404)
+                    return
+                self._send_bytes(
+                    svg.encode("utf-8"),
+                    200,
+                    "image/svg+xml; charset=utf-8",
+                    "private, max-age=300",
+                )
+                return
             if route == "/api/rotation-status":
                 rotation = parse_rotation_xml(ROTATION_XML)
                 index = rotation_active_index(rotation)
@@ -3703,6 +3738,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = apply_theme(payload)
                 elif route == "/api/theme/reset":
                     result = reset_theme()
+                elif route == "/api/theme/reset-shell":
+                    result = reset_shell_theme()
                 elif route == "/api/wallpaper/rotation":
                     result = save_rotation(payload)
                 elif route == "/api/wallpaper/single":

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.19
+
+- AppImage: processos do sistema (`gnome-shell`, `gsettings`, `dconf`,
+  `gresource`, `gnome-extensions`, `ffmpeg`, `pkexec`) rodam com o
+  `LD_LIBRARY_PATH` original. O PyInstaller injetava a pasta `_internal` e a
+  versão do Shell era lida como "GNOME 3", marcando temas compatíveis como
+  incompatíveis e impedindo aplicar os temas autorais.
+- Temas autorais: cartões exibem apenas a ilustração de prévia (thumbnail
+  SVG gerado da paleta, `GET /api/authorial-themes/preview`), como no Sonora.
+- Feed curado: removido o card Viparu-Brown (tema externo descontinuado no
+  projeto); os temas Shell + GTK 4 passam a ser os autorais Vesper.
+- Botão **Restaurar shell padrão** no cartão Tema do Shell
+  (`POST /api/theme/reset-shell`): volta o Shell ao Adwaita mantendo tema GTK,
+  ícones, cursor, esquema claro/escuro e cor de destaque.
+
 ## 0.1.18
 
 - Temas autorais Vesper: catálogo em JSON (Nord, Catppuccin Mocha, Catppuccin

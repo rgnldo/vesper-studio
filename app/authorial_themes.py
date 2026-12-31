@@ -25,9 +25,12 @@ import json
 import os
 import re
 import shutil
+import html as html_lib
 import subprocess
 import tempfile
 from pathlib import Path
+
+from child_env import external_env
 
 APP_DIR = Path(__file__).resolve().parent
 CATALOG_DIR = APP_DIR / "themes"
@@ -308,6 +311,7 @@ def stock_shell_css() -> str:
             capture_output=True,
             text=True,
             timeout=15,
+            env=external_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise AuthorialThemeError(
@@ -490,6 +494,99 @@ def build_libadwaita_css(definition: dict) -> str:
     lines.append("}")
     lines.append("")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Ilustração de prévia (SVG) para os cartões do catálogo
+# ---------------------------------------------------------------------------
+
+
+def _mix_hex(a: str, b: str, t: float) -> str:
+    return _format_color(_mix_oklab(_parse_hex(a), _parse_hex(b), t))
+
+
+def preview_svg(definition: dict) -> str:
+    """Mini janela do tema: barra de título, sidebar, cartões e controles."""
+    palette = definition["theme"]
+    name = html_lib.escape(str(definition.get("name", "Vesper")))
+    bg = palette["background"]
+    surface = palette["surface"]
+    surface_alt = palette["surface_alt"]
+    header = palette["headerbar"]
+    sidebar = palette["sidebar"]
+    muted = palette["muted_foreground"]
+    border = palette["border"]
+    primary = palette["primary"]
+    on_primary = palette["primary_foreground"]
+    selection = palette["selection"]
+    on_selection = palette["selection_foreground"]
+    warning, error, success, info = (
+        palette["warning"], palette["error"], palette["success"], palette["info"]
+    )
+    line = _mix_hex(palette["foreground"], surface, 0.45)
+    faint = _mix_hex(palette["foreground"], surface, 0.72)
+
+    def bar(x, y, w, h, fill, opacity=1.0):
+        op = f' opacity="{opacity}"' if opacity < 1.0 else ""
+        return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h / 2:.1f}" fill="{fill}"{op}/>'
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" role="img" aria-label="Prévia do tema {name}">',
+        f'<rect width="320" height="200" rx="14" fill="{bg}"/>',
+        # barra de título + controles de janela
+        f'<path d="M0 14a14 14 0 0 1 14-14h292a14 14 0 0 1 14 14v16H0z" fill="{header}"/>',
+        f'<circle cx="18" cy="15" r="4.5" fill="{error}"/>',
+        f'<circle cx="32" cy="15" r="4.5" fill="{warning}"/>',
+        f'<circle cx="46" cy="15" r="4.5" fill="{success}"/>',
+        bar(118, 11, 84, 8, muted, 0.9),
+        # sidebar
+        f'<rect x="0" y="30" width="86" height="170" fill="{sidebar}"/>',
+        f'<rect x="10" y="42" width="66" height="22" rx="7" fill="{selection}"/>',
+        bar(18, 50, 34, 6, on_selection, 0.95),
+        bar(18, 78, 44, 6, muted, 0.85),
+        bar(18, 96, 36, 6, muted, 0.6),
+        bar(18, 114, 48, 6, muted, 0.6),
+        bar(18, 132, 30, 6, muted, 0.45),
+        f'<rect x="10" y="164" width="66" height="24" rx="8" fill="{surface}" stroke="{border}" stroke-width="1"/>',
+        bar(18, 173, 38, 6, primary, 0.95),
+        # cartão principal
+        f'<rect x="98" y="42" width="208" height="66" rx="10" fill="{surface}" stroke="{border}" stroke-width="1"/>',
+        bar(110, 54, 70, 7, palette["foreground"], 0.9),
+        bar(110, 68, 170, 6, line, 0.75),
+        bar(110, 80, 140, 6, faint, 0.85),
+        # linha de cartões
+        f'<rect x="98" y="116" width="100" height="66" rx="10" fill="{surface_alt}" stroke="{border}" stroke-width="1"/>',
+        f'<circle cx="116" cy="134" r="8" fill="{info}" opacity="0.9"/>',
+        bar(130, 130, 52, 7, palette["foreground"], 0.85),
+        bar(110, 152, 72, 6, line, 0.7),
+        bar(110, 164, 50, 6, faint, 0.8),
+        f'<rect x="206" y="116" width="100" height="66" rx="10" fill="{surface}" stroke="{border}" stroke-width="1"/>',
+        # botão primário + indicador + chips de estado
+        f'<rect x="216" y="128" width="58" height="22" rx="11" fill="{primary}"/>',
+        bar(226, 136, 38, 6, on_primary, 0.95),
+        f'<rect x="282" y="129" width="16" height="20" rx="8" fill="{success}" opacity="0.9"/>',
+        f'<circle cx="224" cy="164" r="4.5" fill="{warning}"/>',
+        f'<circle cx="238" cy="164" r="4.5" fill="{error}"/>',
+        f'<circle cx="252" cy="164" r="4.5" fill="{success}"/>',
+        bar(264, 161, 34, 6, muted, 0.7),
+    ]
+    if float(definition.get("translucency", 1.0) or 1.0) < 1.0:
+        # brilho de vidro no topo (Liquid Glass)
+        parts.append(
+            f'<path d="M14 0h292a14 14 0 0 1 14 14v10c-90 10-230 10-320 0V14A14 14 0 0 1 14 0z" '
+            f'fill="{palette["foreground"]}" opacity="0.07"/>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def preview_for(theme_id: str) -> str:
+    """SVG de prévia de um tema do catálogo (para o cartão da interface)."""
+    files = _catalog_files()
+    if theme_id not in files:
+        raise AuthorialThemeError(f"Tema autoral não encontrado: {theme_id!r}")
+    path, _is_user = files[theme_id]
+    return preview_svg(_load_definition(path))
 
 
 # ---------------------------------------------------------------------------

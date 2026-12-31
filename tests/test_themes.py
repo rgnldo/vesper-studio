@@ -1,5 +1,6 @@
 """Listagem de temas: GTK 3 legado não deve aparecer na lista do Vesper."""
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -61,6 +62,50 @@ class ScanThemesTests(unittest.TestCase):
                           return_value=[(self.root, "Sistema")]):
             gtk_names = {entry["name"] for entry in server.scan_themes()["gtk"]}
         self.assertEqual(gtk_names - {"Adwaita", "Adwaita-dark"}, {"catppuccin"})
+
+
+class ShellVersionAndResetTests(unittest.TestCase):
+    def test_shell_version_ignores_command_failure_output(self):
+        failed = subprocess.CompletedProcess(
+            ["gnome-shell", "--version"],
+            1,
+            "",
+            "gnome-shell: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32' not found",
+        )
+        server.shell_version_info.cache_clear()
+        with patch.object(server.subprocess, "run", return_value=failed):
+            info = server.shell_version_info()
+        server.shell_version_info.cache_clear()
+        self.assertEqual(info["display"], "")
+        self.assertIsNone(info["major"])
+
+    def test_shell_version_parses_stdout(self):
+        ok = subprocess.CompletedProcess(["gnome-shell", "--version"], 0, "GNOME Shell 51.2\n", "")
+        server.shell_version_info.cache_clear()
+        with patch.object(server.subprocess, "run", return_value=ok):
+            info = server.shell_version_info()
+        server.shell_version_info.cache_clear()
+        self.assertEqual(info, {"display": "51.2", "major": 51})
+
+    def test_reset_shell_theme_only_clears_user_theme_name(self):
+        with patch.object(server, "user_theme_schema_available", return_value=True), \
+             patch.object(server, "gsettings_set_string") as set_string, \
+             patch.object(server, "build_state", return_value={"theme": {}}), \
+             patch.object(server.time, "sleep"):
+            result = server.reset_shell_theme()
+        set_string.assert_called_once_with(
+            "org.gnome.shell.extensions.user-theme", "name", ""
+        )
+        self.assertIn("padrão do GNOME", result["message"])
+        self.assertEqual(result["state"], {"theme": {}})
+
+    def test_reset_shell_theme_without_user_theme_schema(self):
+        with patch.object(server, "user_theme_schema_available", return_value=False), \
+             patch.object(server, "gsettings_set_string") as set_string, \
+             patch.object(server, "build_state", return_value={"theme": {}}):
+            result = server.reset_shell_theme()
+        set_string.assert_not_called()
+        self.assertIn("já está no padrão", result["message"])
 
 
 if __name__ == "__main__":
