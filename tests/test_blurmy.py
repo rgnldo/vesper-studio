@@ -90,6 +90,22 @@ class BlurMyTests(unittest.TestCase):
             server.blurmy_ensure_installed()
             install.assert_called_once_with(seed_preset=True)
 
+    def test_state_without_gnome_tools_does_not_crash(self):
+        with patch.object(server, "blurmy_bundled", return_value=True), \
+             patch.object(server, "blurmy_user_installed", return_value=False), \
+             patch.object(server, "blurmy_system_installed", return_value=False), \
+             patch.object(server, "blurmy_settings_present", return_value=False), \
+             patch.object(server, "shell_enabled_extensions",
+                          side_effect=server.AppError("Comando não encontrado: dconf", 500)):
+            state = server.blurmy_state()
+        self.assertFalse(state["enabled"])
+        self.assertFalse(state["active"])
+
+    def test_shell_enabled_extensions_survives_missing_dconf(self):
+        with patch.object(server, "run_cmd",
+                          side_effect=server.AppError("Comando não encontrado: dconf", 500)):
+            self.assertEqual(server.shell_enabled_extensions(), [])
+
     def test_install_action_endpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

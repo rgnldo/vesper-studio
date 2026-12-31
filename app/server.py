@@ -349,11 +349,20 @@ def gsettings_set_variant(schema: str, key: str, value: object) -> None:
 
 
 def shell_enabled_extensions() -> list[str]:
-    raw = run_cmd(["dconf", "read", "/org/gnome/shell/enabled-extensions"], check=False).stdout
-    enabled = parse_gvariant_list(raw)
-    if not enabled:
-        raw = run_cmd(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], check=False).stdout
+    # Sem dconf/gsettings (ambientes mínimos, CI) a lista fica vazia em vez de
+    # derrubar a rota que só queria consultar o estado.
+    enabled: list[str] = []
+    try:
+        raw = run_cmd(["dconf", "read", "/org/gnome/shell/enabled-extensions"], check=False).stdout
         enabled = parse_gvariant_list(raw)
+    except AppError:
+        enabled = []
+    if not enabled:
+        try:
+            raw = run_cmd(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], check=False).stdout
+            enabled = parse_gvariant_list(raw)
+        except AppError:
+            enabled = []
     return enabled
 
 
@@ -1687,7 +1696,12 @@ def blurmy_state() -> dict:
     bundled = blurmy_bundled()
     installed = blurmy_user_installed()
     system = blurmy_system_installed()
-    enabled = BLURMY_UUID in shell_enabled_extensions()
+    enabled = False
+    if installed or system:
+        try:
+            enabled = BLURMY_UUID in shell_enabled_extensions()
+        except AppError:
+            enabled = False
     return {
         "uuid": BLURMY_UUID,
         "bundled": bundled,
