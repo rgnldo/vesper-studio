@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, Check, Field, Note, PageHeader, Pill, Select } from "../components/ui";
+import { Button, Card, Field, Note, PageHeader, Pill, Select } from "../components/ui";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
+import { GnomeTweaks } from "./GnomeTweaks";
 
 type ShowToast = (text: string, kind?: ToastKind, duration?: number) => void;
 
@@ -44,12 +45,20 @@ export function ThemesView({
   const [pending, setPending] = useState("");
 
   const dirty = Object.keys(themeDiff(current, draft)).length > 0;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const previousCurrentRef = useRef(current);
 
-  // Ressincroniza o rascunho quando o sistema muda e não há edição pendente.
+  // Ressincroniza o rascunho quando o sistema muda por fora (tema autoral,
+  // reset, etc.) e o rascunho não tinha edições em relação ao estado anterior.
+  // Sem isso o rascunho antigo marcava "alterações pendentes" e "Aplicar
+  // alterações" revertia o tema recém-aplicado.
   useEffect(() => {
-    if (!dirtyRef.current) setDraft(draftFromState(state));
+    const previous = previousCurrentRef.current;
+    previousCurrentRef.current = current;
+    const untouched = Object.keys(themeDiff(previous, draftRef.current)).length === 0;
+    if (untouched) setDraft(draftFromState(state));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme.current, state]);
 
   const setField = (field: keyof ThemeDraft, value: string) =>
@@ -59,11 +68,15 @@ export function ThemesView({
     key: string,
     loader: () => Promise<{ state?: AppState; message?: string }>,
     fallback: string,
+    after?: (state: AppState) => void,
   ) => {
     setPending(key);
     try {
       const result = await loader();
-      if (result.state) onState(result.state);
+      if (result.state) {
+        onState(result.state);
+        after?.(result.state);
+      }
       toast(result.message || fallback, "success", 9000);
     } catch (err) {
       toast(err instanceof Error ? err.message : fallback, "error", 9000);
@@ -71,6 +84,7 @@ export function ThemesView({
       setPending("");
     }
   };
+  const adoptState = (next: AppState) => setDraft(draftFromState(next));
 
   const applyDraft = async () => {
     const payload = themeDiff(current, draft);
@@ -94,12 +108,18 @@ export function ThemesView({
   };
 
   const resetAll = () =>
-    run("reset", () => api("/api/theme/reset", { method: "POST", body: {} }), "Temas restaurados.");
+    run(
+      "reset",
+      () => api("/api/theme/reset", { method: "POST", body: {} }),
+      "Temas restaurados.",
+      adoptState,
+    );
   const resetShell = () =>
     run(
       "reset-shell",
       () => api("/api/theme/reset-shell", { method: "POST", body: {} }),
       "Tema do Shell restaurado para o padrão do GNOME.",
+      adoptState,
     );
   const installFeed = (id: string) =>
     run(
@@ -118,6 +138,7 @@ export function ThemesView({
       `authorial-apply:${id}`,
       () => api("/api/authorial-themes/apply", { method: "POST", body: { id } }),
       "Tema autoral aplicado.",
+      adoptState,
     );
   const installBlur = () =>
     run(
@@ -158,42 +179,11 @@ export function ThemesView({
       ? "Instalar clone e aplicar preset"
       : "Instalar, ativar e aplicar preset";
 
-  // Ajustes do GNOME (funções do GNOME Tweaks assumidas pelo Vesper)
-  const dt = (state.desktop_tweaks ?? {}) as Json;
-  const dtButtons = (dt.buttons ?? {}) as Record<string, boolean>;
-  const [scale, setScale] = useState<number>(Number(dt.text_scaling ?? 1));
-  useEffect(() => {
-    setScale(Number(dt.text_scaling ?? 1));
-  }, [dt.text_scaling]);
-
-  const tweaksCall = (body: Json, key: string, fallback: string) =>
-    run(key, () => api("/api/desktop-tweaks", { method: "POST", body }), fallback);
-
-  const toggleTitlebarButton = (name: string, checked: boolean) => {
-    const next = {
-      minimize: Boolean(dtButtons.minimize),
-      maximize: Boolean(dtButtons.maximize),
-      close: Boolean(dtButtons.close),
-      [name]: checked,
-    };
-    if (!next.minimize && !next.maximize && !next.close) {
-      toast("Mantenha ao menos um botão na barra de título.", "error", 5000);
-      return;
-    }
-    void tweaksCall({ buttons: next }, `dt:${name}`, "Botões da barra de título atualizados.");
-  };
-
-  const commitScale = () => {
-    const target = Math.round(scale * 100) / 100;
-    if (Math.abs(target - Number(dt.text_scaling ?? 1)) < 0.001) return;
-    void tweaksCall({ text_scaling: target }, "dt:scale", "Escala de texto atualizada.");
-  };
-
   return (
     <div className="grid gap-5 md:grid-cols-2">
       <PageHeader
         title="Temas do GNOME e do Bluefin"
-        description="Aparência do sistema: estilo, cor de destaque, Shell, GTK 4/libadwaita, ícones, cursor e ajustes do GNOME. Tudo é aplicado somente em Aplicar alterações."
+        description="Aparência do sistema: estilo, cor de destaque, Shell, GTK 4/libadwaita, ícones e cursor. As opções de tema são aplicadas em Aplicar alterações; ajustes do GNOME, fontes e inicialização valem na hora."
       />
 
       <Card title="Estilo" subtitle="Esquema claro/escuro do GNOME (org.gnome.desktop.interface).">
@@ -330,79 +320,7 @@ export function ThemesView({
         </div>
       </Card>
 
-      <Card
-        wide
-        title="Ajustes do GNOME (estilo GNOME Tweaks)"
-        subtitle="Funções do GNOME Tweaks assumidas pelo Vesper: botões da barra de título, escala de texto e indicadores da barra superior."
-        aside={<Pill>gsettings</Pill>}
-      >
-        <div className="grid gap-5 md:grid-cols-3">
-          <div>
-            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
-              Botões da barra de título
-            </span>
-            <div className="flex flex-col gap-2">
-              {(
-                [
-                  ["minimize", "Minimizar"],
-                  ["maximize", "Maximizar"],
-                  ["close", "Fechar"],
-                ] as const
-              ).map(([name, label]) => (
-                <Check
-                  key={name}
-                  checked={Boolean(dtButtons[name])}
-                  onChange={(value) => toggleTitlebarButton(name, value)}
-                  label={label}
-                />
-              ))}
-            </div>
-          </div>
-          <div>
-            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
-              Escala de texto · {scale.toFixed(2)}×
-            </span>
-            <input
-              type="range"
-              min={0.8}
-              max={2}
-              step={0.05}
-              value={scale}
-              disabled={pending === "dt:scale"}
-              onChange={(event) => setScale(Number(event.target.value))}
-              onPointerUp={() => commitScale()}
-              onKeyUp={() => commitScale()}
-              onBlur={() => commitScale()}
-              className="w-full accent-indigo-500"
-            />
-            <Note>1,00× é o padrão do GNOME. Aplicado em todo o sistema.</Note>
-          </div>
-          <div>
-            <span className="mb-2 block text-xs font-medium tracking-wide text-slate-400 uppercase">
-              Barra superior
-            </span>
-            <div className="flex flex-col gap-2">
-              {(
-                [
-                  ["clock_show_seconds", "Segundos no relógio"],
-                  ["clock_show_weekday", "Dia da semana no relógio"],
-                  ["clock_show_date", "Data no relógio"],
-                  ["battery_percentage", "Porcentagem da bateria"],
-                ] as const
-              ).map(([field, label]) => (
-                <Check
-                  key={field}
-                  checked={Boolean(dt[field])}
-                  onChange={(value) =>
-                    void tweaksCall({ [field]: value }, `dt:${field}`, "Ajuste da barra superior atualizado.")
-                  }
-                  label={label}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </Card>
+      <GnomeTweaks state={state} onState={onState} toast={toast} />
 
       <Card
         wide
@@ -428,15 +346,36 @@ export function ThemesView({
                       className="h-full w-full rounded-lg object-contain"
                     />
                   )}
-                  <span className="absolute top-2 right-2">
-                    <Pill tone={compatible ? "ok" : "danger"}>
-                      {compatible ? `Compatível GNOME ${shellVersion}` : `Incompatível GNOME ${shellVersion}`}
-                    </Pill>
-                  </span>
+                  {installed && (
+                    <span className="absolute top-2 right-2">
+                      <Pill tone="ok">Instalado</Pill>
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-1 flex-col gap-1.5 p-3.5">
                   <strong className="text-sm">{item.name}</strong>
                   <p className="text-xs leading-relaxed text-slate-400">{item.description}</p>
+                  <p
+                    className={
+                      "flex items-start gap-1.5 text-[11px] leading-snug font-medium " +
+                      (compatible ? "text-emerald-300" : "text-rose-300")
+                    }
+                    title={String(item.reason ?? "")}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={
+                        "mt-1 h-1.5 w-1.5 shrink-0 rounded-full " +
+                        (compatible ? "bg-emerald-400" : "bg-rose-400")
+                      }
+                    />
+                    <span>
+                      {compatible
+                        ? `Compatível com GNOME ${shellVersion || "atual"}`
+                        : `Incompatível com GNOME ${shellVersion || "atual"}`}
+                      {compatible && item.coverage != null ? ` · ${item.coverage}%` : ""}
+                    </span>
+                  </p>
                   <small className="text-[11px] text-slate-500">
                     {item.source} · {item.kind === "icon" ? "Ícones" : "Tema"}
                   </small>
@@ -486,6 +425,10 @@ export function ThemesView({
           {authorial.map((item) => {
             const installed = Boolean(item.installed);
             const appearanceLabel = item.appearance === "light" ? "Claro" : "Escuro";
+            const active =
+              installed &&
+              current.shell_theme === item.name &&
+              current.gtk_theme === item.name;
             return (
               <article
                 key={item.id}
@@ -499,9 +442,8 @@ export function ThemesView({
                     className="h-full w-full rounded-lg object-contain"
                   />
                   <span className="absolute top-2 right-2">
-                    <Pill>
-                      {appearanceLabel}
-                      {installed ? " · gerado" : ""}
+                    <Pill tone={active ? "ok" : "subtle"}>
+                      {active ? "Em uso" : appearanceLabel}
                     </Pill>
                   </span>
                 </div>
@@ -510,17 +452,22 @@ export function ThemesView({
                   <p className="text-xs leading-relaxed text-slate-400">{item.description}</p>
                   <small className="text-[11px] text-slate-500">
                     {item.author || "Vesper"} · Tema autoral · {appearanceLabel}
+                    {installed ? " · gerado" : ""}
                   </small>
                   <div className="mt-auto flex flex-wrap gap-2 pt-2">
                     {installed ? (
                       <>
                         <Button
                           variant="primary"
-                          disabled={pending === `authorial-apply:${item.id}`}
+                          disabled={active || pending === `authorial-apply:${item.id}`}
                           onClick={() => void applyAuthorial(item.id)}
                           className="px-3 py-2 text-xs"
                         >
-                          {pending === `authorial-apply:${item.id}` ? "Aplicando…" : "Aplicar"}
+                          {active
+                            ? "Aplicado"
+                            : pending === `authorial-apply:${item.id}`
+                              ? "Aplicando…"
+                              : "Aplicar"}
                         </Button>
                         <Button
                           disabled={pending === `authorial-gen:${item.id}`}

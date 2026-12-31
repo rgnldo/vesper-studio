@@ -109,7 +109,8 @@ carregada no próximo login.
 - Imagens e temas estáticos usam as preferências reais do GNOME. IDs separados
   evitam compartilhar o estado da aplicação, mas não isolam a aparência global.
 - Os ajustes do GNOME (botões da barra de título, escala de texto, relógio e
-  bateria na barra superior) usam gsettings diretamente; não é preciso instalar o
+  bateria na barra superior, fontes do sistema e aplicativos de inicialização)
+  usam gsettings e `~/.config/autostart` diretamente; não é preciso instalar o
   GNOME Tweaks.
 - O desinstalador antigo da interface atende a instalação por código-fonte;
   para AppImage, use `--stop` e remova o arquivo pelo seu gerenciador.

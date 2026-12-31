@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.4
+
+- Correção do tema autoral (Liquid Glass e demais): ao aplicar um tema autoral,
+  o rascunho da aba ficava desatualizado e marcava "alterações pendentes";
+  clicar em **Aplicar alterações** reaplicava o rascunho antigo e revertia o
+  tema. O rascunho agora acompanha mudanças externas quando não há edição
+  pendente, e reset/aplicação autoral o sincronizam explicitamente.
+- Cartão de tema autoral mostra **Em uso** / botão **Aplicado** quando o tema
+  está ativo no Shell e no GTK 4, em vez de continuar exibindo "Aplicar".
+- Compatibilidade no feed reorganizada: o selo longo sobre a miniatura saiu e
+  virou uma linha de status compacta no corpo do cartão ("Compatível com GNOME
+  X.Y · N%"), sem sobrepor a imagem; "Instalado" fica como pill discreta.
+- GNOME Tweaks assumido de forma mais completa na aba Temas:
+  - **Fontes**: fonte da interface, de documentos, monoespaçada e títulos de
+    janela (legado), suavização (antialiasing) e hinting, com validação
+    "Família tamanho" e aplicação via gsettings (`POST /api/desktop-tweaks`).
+  - **Inicialização automática**: lista os apps de `~/.config/autostart`,
+    ativa/desativa cada um, remove entradas, adiciona aplicativos instalados
+    ou comandos próprios (`POST /api/startup-apps/add|toggle|remove`),
+    incluído em `state.startup`.
+  - Cartões extraídos para `src/views/GnomeTweaks.tsx`.
+
 ## 0.2.3
 
 - UX alinhada (2ª passada, a partir das capturas):

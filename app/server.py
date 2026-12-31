@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -1748,10 +1748,45 @@ def blurmy_install_action(payload: dict) -> dict:
 WM_PREFS_SCHEMA = "org.gnome.desktop.wm.preferences"
 INTERFACE_SCHEMA = "org.gnome.desktop.interface"
 _TITLEBAR_BUTTONS = ("minimize", "maximize", "close")
+FONT_ANTIALIASING_VALUES = ("none", "grayscale", "rgba")
+FONT_HINTING_VALUES = ("none", "slight", "medium", "full")
+_FONT_FIELDS = {
+    "interface": (INTERFACE_SCHEMA, "font-name", "fonte da interface"),
+    "document": (INTERFACE_SCHEMA, "document-font-name", "fonte de documentos"),
+    "monospace": (INTERFACE_SCHEMA, "monospace-font-name", "fonte monoespaçada"),
+    "titlebar": (WM_PREFS_SCHEMA, "titlebar-font", "fonte dos títulos de janela"),
+    "antialiasing": (INTERFACE_SCHEMA, "font-antialiasing", "suavização de fontes"),
+    "hinting": (INTERFACE_SCHEMA, "font-hinting", "hinting de fontes"),
+}
+
+
+def fonts_state() -> dict:
+    """Fontes do sistema e opções de renderização (GNOME Tweaks › Fontes)."""
+    return {
+        "interface": gsettings_get_string(INTERFACE_SCHEMA, "font-name"),
+        "document": gsettings_get_string(INTERFACE_SCHEMA, "document-font-name"),
+        "monospace": gsettings_get_string(INTERFACE_SCHEMA, "monospace-font-name"),
+        "titlebar": gsettings_get_string(WM_PREFS_SCHEMA, "titlebar-font"),
+        "antialiasing": gsettings_get_string(INTERFACE_SCHEMA, "font-antialiasing") or "grayscale",
+        "hinting": gsettings_get_string(INTERFACE_SCHEMA, "font-hinting") or "slight",
+    }
+
+
+def _validate_font_value(value: object) -> str:
+    if not isinstance(value, str):
+        raise AppError("Fonte inválida.")
+    text = " ".join(value.split())
+    if not text or len(text) > 100 or any(ord(ch) < 32 for ch in text):
+        raise AppError("Fonte inválida.")
+    if not re.fullmatch(r"[^;<>]+?\s+\d+(?:\.\d+)?", text):
+        raise AppError(
+            "Informe a fonte no formato “Família tamanho” (ex.: Cantarell 11)."
+        )
+    return text
 
 
 def desktop_tweaks_state() -> dict:
-    """Ajustes de janela/relógio/escala que antes ficavam no GNOME Tweaks."""
+    """Ajustes de janela/relógio/escala/fontes que antes ficavam no GNOME Tweaks."""
     layout = gsettings_get_string(WM_PREFS_SCHEMA, "button-layout")
     right = layout.split(":", 1)[1] if ":" in layout else ""
     right_buttons = [item for item in right.split(",") if item]
@@ -1770,11 +1805,12 @@ def desktop_tweaks_state() -> dict:
         "clock_show_weekday": gsettings_get_bool(INTERFACE_SCHEMA, "clock-show-weekday"),
         "clock_show_date": gsettings_get_bool(INTERFACE_SCHEMA, "clock-show-date"),
         "battery_percentage": gsettings_get_bool(INTERFACE_SCHEMA, "show-battery-percentage"),
+        "fonts": fonts_state(),
     }
 
 
 def apply_desktop_tweaks(payload: dict) -> dict:
-    """Aplica ajustes de janela, relógio e escala de texto via gsettings."""
+    """Aplica ajustes de janela, relógio, escala e fontes via gsettings."""
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
     changed: list[str] = []
@@ -1810,12 +1846,312 @@ def apply_desktop_tweaks(payload: dict) -> dict:
             raise AppError(f"Valor inválido para {field}.")
         gsettings_set_variant(INTERFACE_SCHEMA, key, value)
         changed.append(label)
+    if "fonts" in payload:
+        fonts = payload["fonts"]
+        if not isinstance(fonts, dict):
+            raise AppError("Fontes inválidas.")
+        font_writes: list[tuple[str, str, str, str]] = []
+        for field, (schema, key, label) in _FONT_FIELDS.items():
+            if field not in fonts:
+                continue
+            value = fonts[field]
+            if field == "antialiasing":
+                if not isinstance(value, str) or value not in FONT_ANTIALIASING_VALUES:
+                    raise AppError("Suavização de fontes inválida.")
+            elif field == "hinting":
+                if not isinstance(value, str) or value not in FONT_HINTING_VALUES:
+                    raise AppError("Hinting de fontes inválido.")
+            else:
+                value = _validate_font_value(value)
+            font_writes.append((schema, key, value, label))
+        if not font_writes:
+            raise AppError("Nenhuma fonte informada.")
+        for schema, key, value, label in font_writes:
+            gsettings_set_string(schema, key, value)
+            changed.append(label)
     if not changed:
         raise AppError("Nenhum ajuste informado.")
     return {
         "message": "Ajustes do GNOME atualizados: " + ", ".join(changed) + ".",
         "desktop_tweaks": desktop_tweaks_state(),
         "state": build_state(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Inicialização automática (GNOME Tweaks › Aplicativos de inicialização)
+# ---------------------------------------------------------------------------
+
+APPLICATION_DIRS = (
+    HOME / ".local/share/applications",
+    Path("/usr/local/share/applications"),
+    Path("/usr/share/applications"),
+    HOME / ".local/share/flatpak/exports/share/applications",
+    Path("/var/lib/flatpak/exports/share/applications"),
+)
+
+
+def _autostart_dir() -> Path:
+    return CONFIG_HOME / "autostart"
+
+
+def _parse_desktop_entry(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return values
+    in_entry = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_entry = line == "[Desktop Entry]"
+            continue
+        if not in_entry or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key in {
+            "Type",
+            "Name",
+            "Comment",
+            "Exec",
+            "Icon",
+            "Hidden",
+            "NoDisplay",
+            "Terminal",
+            "X-GNOME-Autostart-enabled",
+        }:
+            values.setdefault(key, value.strip())
+    return values
+
+
+def startup_desktop_candidates() -> list[dict]:
+    """Aplicativos instalados disponíveis para iniciar com a sessão."""
+    seen: set[str] = set()
+    entries: list[dict] = []
+    for base in APPLICATION_DIRS:
+        try:
+            if not base.is_dir():
+                continue
+            files = sorted(base.glob("*.desktop"), key=lambda item: item.name.casefold())
+        except OSError:
+            continue
+        for path in files:
+            if path.name in seen:
+                continue
+            seen.add(path.name)
+            data = _parse_desktop_entry(path)
+            if not data.get("Exec") or not data.get("Name"):
+                continue
+            if data.get("Type", "Application") != "Application":
+                continue
+            if data.get("NoDisplay", "").lower() == "true":
+                continue
+            if data.get("Hidden", "").lower() == "true":
+                continue
+            entries.append(
+                {
+                    "id": path.name,
+                    "name": data["Name"],
+                    "comment": data.get("Comment", ""),
+                    "exec": data["Exec"],
+                    "icon": data.get("Icon", ""),
+                }
+            )
+    entries.sort(key=lambda item: item["name"].casefold())
+    return entries[:250]
+
+
+def startup_state() -> dict:
+    directory = _autostart_dir()
+    try:
+        files = (
+            sorted(directory.glob("*.desktop"), key=lambda item: item.name.casefold())
+            if directory.is_dir()
+            else []
+        )
+    except OSError:
+        files = []
+    items: list[dict] = []
+    for path in files:
+        data = _parse_desktop_entry(path)
+        if not data.get("Name") and not data.get("Exec"):
+            continue
+        hidden = data.get("Hidden", "").lower() == "true"
+        disabled = data.get("X-GNOME-Autostart-enabled", "").lower() == "false"
+        items.append(
+            {
+                "id": path.name,
+                "name": data.get("Name") or path.stem,
+                "comment": data.get("Comment", ""),
+                "exec": data.get("Exec", ""),
+                "icon": data.get("Icon", ""),
+                "enabled": not hidden and not disabled,
+            }
+        )
+    return {
+        "dir": str(directory),
+        "items": items,
+        "candidates": startup_desktop_candidates(),
+    }
+
+
+def _validate_startup_id(raw: object) -> str:
+    if not isinstance(raw, str):
+        raise AppError("Aplicativo inválido.")
+    ident = raw.strip()
+    if (
+        not ident
+        or len(ident) > 160
+        or Path(ident).name != ident
+        or not ident.endswith(".desktop")
+        or ident == ".desktop"
+        or any(ch in ident for ch in "/\\\n\r\x00")
+    ):
+        raise AppError("Aplicativo inválido.")
+    return ident
+
+
+def _write_desktop_values(path: Path, updates: dict[str, str]) -> None:
+    if DRY_RUN:
+        return
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    if not any(line.strip() == "[Desktop Entry]" for line in lines):
+        lines = ["[Desktop Entry]", *lines]
+    pending = dict(updates)
+    result: list[str] = []
+    in_entry = False
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            if in_entry and pending:
+                result.extend(f"{key}={value}" for key, value in pending.items())
+                pending.clear()
+            in_entry = line == "[Desktop Entry]"
+            result.append(raw)
+            continue
+        if in_entry and "=" in raw and not line.startswith("#"):
+            key = raw.split("=", 1)[0].strip()
+            if key in pending:
+                result.append(f"{key}={pending.pop(key)}")
+                continue
+        result.append(raw)
+    if in_entry and pending:
+        result.extend(f"{key}={value}" for key, value in pending.items())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text("\n".join(result) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def startup_apps_add(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    ident = payload.get("id")
+    name = payload.get("name")
+    command = payload.get("command")
+    comment = ""
+    icon = ""
+    if isinstance(ident, str) and ident.strip():
+        ident = _validate_startup_id(ident)
+        candidate = next(
+            (item for item in startup_desktop_candidates() if item["id"] == ident),
+            None,
+        )
+        if candidate is None:
+            raise AppError("Aplicativo não encontrado entre os instalados.", 404)
+        name = candidate["name"]
+        command = candidate["exec"]
+        comment = candidate.get("comment", "")
+        icon = candidate.get("icon", "")
+    else:
+        if not isinstance(name, str) or not name.strip():
+            raise AppError("Informe o nome do aplicativo.")
+        name = " ".join(name.split())[:120]
+        if any(ord(ch) < 32 for ch in name):
+            raise AppError("Nome inválido.")
+        if not isinstance(command, str):
+            raise AppError("Informe o comando do aplicativo.")
+        command = command.strip()
+        if not command or len(command) > 500 or any(ord(ch) < 32 for ch in command):
+            raise AppError("Comando inválido.")
+        slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")[:48] or "app"
+        ident = f"vesper-{slug}.desktop"
+    target = _autostart_dir() / ident
+    if target.exists():
+        raise AppError("Este aplicativo já está na lista de inicialização.", 409)
+    if not DRY_RUN:
+        content = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            f"Name={name}\n"
+            + (f"Comment={comment}\n" if comment else "")
+            + f"Exec={command}\n"
+            + (f"Icon={icon}\n" if icon else "")
+            + "Terminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n"
+        )
+        directory = _autostart_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, target)
+    return {
+        "message": f"“{name}” adicionado à inicialização automática.",
+        "state": build_state(),
+        "startup": startup_state(),
+    }
+
+
+def _existing_startup_path(payload: dict) -> Path:
+    if not isinstance(payload, dict):
+        raise AppError("Dados inválidos.")
+    ident = _validate_startup_id(payload.get("id"))
+    path = _autostart_dir() / ident
+    if not path.is_file():
+        raise AppError("Aplicativo de inicialização não encontrado.", 404)
+    return path
+
+
+def startup_apps_toggle(payload: dict) -> dict:
+    path = _existing_startup_path(payload)
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        raise AppError("Valor inválido para ativar/desativar.")
+    data = _parse_desktop_entry(path)
+    name = data.get("Name") or path.stem
+    _write_desktop_values(
+        path,
+        {
+            "X-GNOME-Autostart-enabled": "true" if enabled else "false",
+            "Hidden": "false" if enabled else "true",
+        },
+    )
+    return {
+        "message": (
+            f"“{name}” {'ativado' if enabled else 'desativado'} na inicialização automática."
+        ),
+        "state": build_state(),
+        "startup": startup_state(),
+    }
+
+
+def startup_apps_remove(payload: dict) -> dict:
+    path = _existing_startup_path(payload)
+    data = _parse_desktop_entry(path)
+    name = data.get("Name") or path.stem
+    if not DRY_RUN:
+        path.unlink(missing_ok=True)
+    return {
+        "message": f"“{name}” removido da inicialização automática.",
+        "state": build_state(),
+        "startup": startup_state(),
     }
 
 
@@ -1843,6 +2179,7 @@ def build_state() -> dict:
         "live_wallpaper": live_wallpaper_state(),
         "blurmy": blurmy_state(),
         "desktop_tweaks": desktop_tweaks_state(),
+        "startup": startup_state(),
         "gdm": gdm_state(),
     }
 
@@ -3835,6 +4172,12 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = blurmy_install_action(payload)
                 elif route == "/api/desktop-tweaks":
                     result = apply_desktop_tweaks(payload)
+                elif route == "/api/startup-apps/add":
+                    result = startup_apps_add(payload)
+                elif route == "/api/startup-apps/toggle":
+                    result = startup_apps_toggle(payload)
+                elif route == "/api/startup-apps/remove":
+                    result = startup_apps_remove(payload)
                 elif route == "/api/app/uninstall":
                     result = uninstall_app()
                 else:

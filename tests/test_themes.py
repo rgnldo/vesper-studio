@@ -159,6 +159,170 @@ class DesktopTweaksTests(unittest.TestCase):
                 with self.assertRaises(server.AppError):
                     server.apply_desktop_tweaks(payload)
 
+    def test_state_includes_fonts(self):
+        values = {
+            "font-name": "Cantarell 11",
+            "document-font-name": "Cantarell 11",
+            "monospace-font-name": "Source Code Pro 11",
+            "titlebar-font": "Cantarell Bold 11",
+            "font-antialiasing": "rgba",
+            "font-hinting": "full",
+        }
+        with patch.object(
+            server, "gsettings_get_string",
+            side_effect=lambda schema, key: "appmenu:minimize,maximize,close"
+            if key == "button-layout" else values.get(key, ""),
+        ), patch.object(server, "gsettings_get_raw", return_value="1.0"), \
+             patch.object(server, "gsettings_get_bool", return_value=False):
+            state = server.desktop_tweaks_state()
+        self.assertEqual(state["fonts"], {
+            "interface": "Cantarell 11",
+            "document": "Cantarell 11",
+            "monospace": "Source Code Pro 11",
+            "titlebar": "Cantarell Bold 11",
+            "antialiasing": "rgba",
+            "hinting": "full",
+        })
+
+    def test_apply_fonts_updates_gsettings(self):
+        writes = []
+        with patch.object(server, "gsettings_set_string",
+                          side_effect=lambda schema, key, value: writes.append((schema, key, value))), \
+             patch.object(server, "desktop_tweaks_state", return_value={"fonts": {}}), \
+             patch.object(server, "build_state", return_value={"desktop_tweaks": {}}):
+            result = server.apply_desktop_tweaks({
+                "fonts": {
+                    "interface": "Cantarell 12",
+                    "monospace": "JetBrains Mono 10.5",
+                    "titlebar": "Cantarell Bold 11",
+                    "antialiasing": "rgba",
+                    "hinting": "full",
+                },
+            })
+        self.assertEqual(writes, [
+            ("org.gnome.desktop.interface", "font-name", "Cantarell 12"),
+            ("org.gnome.desktop.interface", "monospace-font-name", "JetBrains Mono 10.5"),
+            ("org.gnome.desktop.wm.preferences", "titlebar-font", "Cantarell Bold 11"),
+            ("org.gnome.desktop.interface", "font-antialiasing", "rgba"),
+            ("org.gnome.desktop.interface", "font-hinting", "full"),
+        ])
+        self.assertIn("fonte da interface", result["message"])
+
+    def test_apply_fonts_rejects_invalid_values_without_writes(self):
+        invalid = [
+            {"interface": "Cantarell"},
+            {"interface": ""},
+            {"interface": "Cantarell 11\nmalicioso"},
+            {"hinting": "bad"},
+            {"antialiasing": "subpixel"},
+        ]
+        for fonts in invalid:
+            with self.subTest(fonts=fonts):
+                with patch.object(server, "gsettings_set_string") as set_string:
+                    with self.assertRaises(server.AppError):
+                        server.apply_desktop_tweaks({"fonts": fonts})
+                set_string.assert_not_called()
+        for payload in ({"fonts": "x"}, {"fonts": {}}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(server.AppError):
+                    server.apply_desktop_tweaks(payload)
+
+
+class StartupAppsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.apps = self.root / "applications"
+        self.apps.mkdir()
+        self.config = self.root / "config"
+        self.config.mkdir()
+        for patcher in (
+            patch.object(server, "CONFIG_HOME", self.config),
+            patch.object(server, "APPLICATION_DIRS", (self.apps,)),
+            patch.object(server, "build_state", return_value={}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _candidate(self, filename, text):
+        (self.apps / filename).write_text(text, encoding="utf-8")
+
+    def test_state_lists_autostart_items_and_candidates(self):
+        self._candidate("vlc.desktop", "[Desktop Entry]\nType=Application\nName=VLC\nComment=Player\nExec=vlc %U\n")
+        self._candidate("oculto.desktop", "[Desktop Entry]\nType=Application\nName=Oculto\nExec=oculto\nNoDisplay=true\n")
+        autostart = self.config / "autostart"
+        autostart.mkdir()
+        (autostart / "app.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Meu App\nExec=meu-app\nX-GNOME-Autostart-enabled=false\n",
+            encoding="utf-8",
+        )
+        state = server.startup_state()
+        self.assertEqual([item["name"] for item in state["items"]], ["Meu App"])
+        self.assertFalse(state["items"][0]["enabled"])
+        self.assertEqual([item["name"] for item in state["candidates"]], ["VLC"])
+        self.assertEqual(state["candidates"][0]["exec"], "vlc %U")
+
+    def test_add_installed_copies_name_and_exec(self):
+        self._candidate("vlc.desktop", "[Desktop Entry]\nType=Application\nName=VLC\nComment=Player\nExec=vlc %U\nIcon=vlc\n")
+        result = server.startup_apps_add({"id": "vlc.desktop"})
+        target = self.config / "autostart" / "vlc.desktop"
+        self.assertTrue(target.is_file())
+        data = server._parse_desktop_entry(target)
+        self.assertEqual(data["Name"], "VLC")
+        self.assertEqual(data["Exec"], "vlc %U")
+        self.assertEqual(data["Icon"], "vlc")
+        self.assertIn("VLC", result["message"])
+        self.assertEqual(result["startup"]["items"][0]["id"], "vlc.desktop")
+
+    def test_add_custom_command_and_reject_duplicate(self):
+        server.startup_apps_add({"name": "Meu App", "command": "flatpak run org.exemplo.App"})
+        target = self.config / "autostart" / "vesper-meu-app.desktop"
+        self.assertTrue(target.is_file())
+        data = server._parse_desktop_entry(target)
+        self.assertEqual(data["Name"], "Meu App")
+        self.assertEqual(data["Exec"], "flatpak run org.exemplo.App")
+        with self.assertRaises(server.AppError):
+            server.startup_apps_add({"name": "Meu App", "command": "flatpak run org.exemplo.App"})
+
+    def test_toggle_and_remove(self):
+        autostart = self.config / "autostart"
+        autostart.mkdir()
+        path = autostart / "app.desktop"
+        path.write_text("[Desktop Entry]\nType=Application\nName=App\nExec=app\n", encoding="utf-8")
+        server.startup_apps_toggle({"id": "app.desktop", "enabled": False})
+        data = server._parse_desktop_entry(path)
+        self.assertEqual(data["X-GNOME-Autostart-enabled"], "false")
+        self.assertEqual(data["Hidden"], "true")
+        self.assertFalse(server.startup_state()["items"][0]["enabled"])
+        server.startup_apps_toggle({"id": "app.desktop", "enabled": True})
+        data = server._parse_desktop_entry(path)
+        self.assertEqual(data["X-GNOME-Autostart-enabled"], "true")
+        self.assertEqual(data["Hidden"], "false")
+        self.assertTrue(server.startup_state()["items"][0]["enabled"])
+        result = server.startup_apps_remove({"id": "app.desktop"})
+        self.assertFalse(path.exists())
+        self.assertEqual(result["startup"]["items"], [])
+        with self.assertRaises(server.AppError):
+            server.startup_apps_remove({"id": "app.desktop"})
+
+    def test_rejects_invalid_inputs(self):
+        for payload in (
+            {"id": "../evil.desktop"},
+            {"id": "nope.desktop"},
+            {"name": "X", "command": "a\nb"},
+            {"name": "", "command": "x"},
+            {"name": "X", "command": ""},
+        ):
+            with self.subTest(payload=payload):
+                with self.assertRaises(server.AppError):
+                    server.startup_apps_add(payload)
+        for payload in ({"id": "../x.desktop", "enabled": False},
+                        {"id": "app.desktop", "enabled": "sim"}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(server.AppError):
+                    server.startup_apps_toggle(payload)
+
 
 if __name__ == "__main__":
     unittest.main()

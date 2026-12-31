@@ -11,6 +11,7 @@ export interface AppState {
   blurmy: Json;
   gdm: Json;
   desktop_tweaks?: Json;
+  startup?: Json;
 }
 
 export type TabId = "themes" | "wallpaper" | "about";
