@@ -65,18 +65,16 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           bash build.sh
       - name: Smoke test packaged runtime without changing GNOME
-        run: python tests/smoke_appimage.py Vesper-x86_64.AppImage
+        run: python tests/smoke_appimage.py dist/*.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: Vesper-x86_64
-          path: |
-            Vesper-x86_64.AppImage
-            SHA256SUMS
+          path: dist/*
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/') && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" Vesper-x86_64.AppImage SHA256SUMS \
+          gh release create "$TAG" dist/* \
             --verify-tag --generate-notes --title "Vesper $TAG"

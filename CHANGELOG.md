@@ -12,7 +12,7 @@
   apontando para ele (sem navegador externo) e o encerra ao fechar.
 - Novo `build.sh`: `npm ci && npm run build`, backend PyInstaller como sidecar,
   `cargo build --release`, AppImage com runtime type2 + `mksquashfs` zstd e
-  `SHA256SUMS` — release publica `Vesper-x86_64.AppImage` e `SHA256SUMS`.
+  `dist/Vesper-<versão>-x86_64.AppImage` + `.sha256` + `.zsync` com updateinformation (`gh-releases-zsync`) embutida — os assets saem no mesmo padrão das versões anteriores, e o AppManager continua atualizando pelo zsync da release.
 - Testes: `vitest` para a interface (`src/lib/format.test.ts`), smoke test do
   AppImage extrai o pacote e exercita o runtime embutido sem display; o CI
   instala Node/Rust/WebKitGTK e valida a versão em `server.py`, `package.json`,

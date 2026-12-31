@@ -136,7 +136,7 @@ após os testes. A publicação precisa de Actions habilitado no repositório.
 O projeto segue o fluxo do ArrumAI: interface **React 19 + TypeScript + Vite +
 Tailwind 4** (`src/`), janela nativa **Tauri 2 / Rust** (`src-tauri/`) e backend
 local em Python (`app/`), embutido como sidecar nesta fase. O build de produção
-é `build.sh` → `Vesper-x86_64.AppImage` + `SHA256SUMS`.
+é `build.sh` → `dist/Vesper-<versão>-x86_64.AppImage` (+ `.sha256` e `.zsync`).
 
 ```bash
 npm ci                 # dependências da interface
