@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.7
+
+- Papéis de parede: restaurada a escolha das pastas das bibliotecas de
+  imagens e de live wallpapers, filtros por pasta e busca.
+- Papel de parede vivo: restaurados pausa automática, rotação de vídeos
+  (por intervalo ou login, diretório, ordem, duração), raio do canto,
+  modo economia e seleção visual do vídeo ativo.
+- Tela de login (GDM): restaurada a escolha da fonte (vídeo atual, wallpaper,
+  biblioteca ou último JPEG) e o envio corrigido para gerar o quadro.
+
 ## 0.2.6
 
 - A miniatura **Adwaita (padrão)** substitui o botão de restauração do Shell.

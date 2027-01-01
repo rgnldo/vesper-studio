@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FolderOpen } from "lucide-react";
+import { FolderPicker } from "../components/FolderPicker";
 import {
   Button,
   Card,
@@ -22,22 +24,68 @@ interface ViewProps {
   toast: ShowToast;
 }
 
+interface LiveDraft {
+  mute: boolean;
+  volume: number;
+  content_fit: number;
+  pause_on_fullscreen: number;
+  show_on_lock_screen: boolean;
+  random_start: boolean;
+  change_wallpaper: boolean;
+  change_wallpaper_login: boolean;
+  change_wallpaper_interval: number;
+  change_wallpaper_mode: number;
+  change_wallpaper_directory: string;
+  corner_radius: number;
+}
+
+function liveDraftFromState(current: Json): LiveDraft {
+  const loginRotation = Boolean(current.change_wallpaper_login);
+  return {
+    mute: Boolean(current.mute),
+    volume: Number(current.volume ?? 50),
+    content_fit: Number(current.content_fit ?? 1),
+    pause_on_fullscreen: Number(current.pause_on_fullscreen ?? 0),
+    show_on_lock_screen: current.show_on_lock_screen !== false,
+    random_start: Boolean(current.random_start),
+    change_wallpaper: Boolean(current.change_wallpaper) || loginRotation,
+    change_wallpaper_login: loginRotation,
+    change_wallpaper_interval: Number(current.change_wallpaper_interval ?? 15),
+    change_wallpaper_mode: Number(current.change_wallpaper_mode ?? 1),
+    change_wallpaper_directory: String(current.change_wallpaper_directory ?? ""),
+    corner_radius: Number(current.corner_radius ?? 30),
+  };
+}
+
+function shortHome(path: string): string {
+  return path.replace(/^\/home\/[^/]+/, "~");
+}
+
+type PickerKind = "static" | "live" | "liveDir";
+
 export function WallpaperView({ state, onState, toast }: ViewProps) {
   const wp = state.wallpaper;
   const current = (wp.current ?? {}) as Json;
   const rotation = (wp.rotation ?? {}) as Json;
   const library: Json[] = wp.library ?? [];
   const pictureOptions: string[] = wp.options ?? [];
+  const libraryConfig = (state.library_config ?? {}) as Json;
+  const staticFolders: string[] = libraryConfig.static_folders ?? [];
+  const liveFolders: string[] = libraryConfig.live_folders ?? [];
   const live = state.live_wallpaper;
   const extension = (live.extension ?? {}) as Json;
   const liveCurrent = (live.current ?? {}) as Json;
   const liveVideos: Json[] = live.options?.videos ?? [];
   const fits: Json[] = live.options?.content_fits ?? [];
+  const pauseModes: Json[] = live.options?.pause_modes ?? [];
   const gdm = state.gdm ?? {};
 
   const [pending, setPending] = useState("");
   const [librarySearch, setLibrarySearch] = useState("");
   const [liveSearch, setLiveSearch] = useState("");
+  const [libraryFolder, setLibraryFolder] = useState("__all__");
+  const [liveFolder, setLiveFolder] = useState("__all__");
+  const [picker, setPicker] = useState<PickerKind | null>(null);
   const [frequency, setFrequency] = useState<string>(rotation.login ? "login" : "interval");
   const [minutes, setMinutes] = useState<string>(
     String(secondsToMinutes(Number(rotation.items?.[0]?.duration ?? 1800))),
@@ -46,14 +94,24 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
   const [pictureOption, setPictureOption] = useState<string>(
     String(current.picture_options || pictureOptions[0] || "zoom"),
   );
-  const [liveDraft, setLiveDraft] = useState({
-    mute: Boolean(liveCurrent.mute),
-    volume: Number(liveCurrent.volume ?? 50),
-    content_fit: Number(liveCurrent.content_fit ?? 0),
-    show_on_lock_screen: Boolean(liveCurrent.show_on_lock_screen),
-    random_start: Boolean(liveCurrent.random_start),
-    change_wallpaper: Boolean(liveCurrent.change_wallpaper),
-  });
+
+  const [gdmSource, setGdmSource] = useState("auto");
+  const [gdmLibraryPath, setGdmLibraryPath] = useState("");
+  const [gdmCommands, setGdmCommands] = useState("");
+
+  const [liveDraft, setLiveDraft] = useState<LiveDraft>(() => liveDraftFromState(liveCurrent));
+  const liveBase = liveDraftFromState(liveCurrent);
+  const liveKey = JSON.stringify(liveBase);
+  const liveDirty = JSON.stringify(liveDraft) !== liveKey;
+  const liveDirtyRef = useRef(false);
+  liveDirtyRef.current = liveDirty;
+  useEffect(() => {
+    if (!liveDirtyRef.current) setLiveDraft(liveDraftFromState(liveCurrent));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey]);
+
+  const setLiveField = <K extends keyof LiveDraft>(field: K, value: LiveDraft[K]) =>
+    setLiveDraft((prev) => ({ ...prev, [field]: value }));
 
   const run = async (
     key: string,
@@ -76,8 +134,18 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
 
   const singleActive = current.kind === "single" && !current.is_rotation_active;
   const rotationItems: Json[] = rotation.items ?? [];
-  const filteredLibrary = filterBySearch(library, librarySearch);
-  const filteredVideos = filterBySearch(liveVideos, liveSearch);
+
+  const libraryFolders = Array.from(new Set(library.map((item) => String(item.folder ?? "")).filter(Boolean)));
+  const selectedLibraryFolder = libraryFolders.includes(libraryFolder) ? libraryFolder : "__all__";
+  const filteredLibrary = filterBySearch(library, librarySearch).filter(
+    (item) => selectedLibraryFolder === "__all__" || String(item.folder ?? "") === selectedLibraryFolder,
+  );
+
+  const liveFoldersFound = Array.from(new Set(liveVideos.map((item) => String(item.folder ?? "")).filter(Boolean)));
+  const selectedLiveFolder = liveFoldersFound.includes(liveFolder) ? liveFolder : "__all__";
+  const filteredVideos = filterBySearch(liveVideos, liveSearch).filter(
+    (item) => selectedLiveFolder === "__all__" || String(item.folder ?? "") === selectedLiveFolder,
+  );
 
   const applySingle = (path: string) =>
     run(
@@ -138,7 +206,12 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     );
   };
 
-  const liveAction = (body: Json, fallback: string, key = `lw:${body.action}`) => {
+  const liveAction = (
+    body: Json,
+    fallback: string,
+    key = `lw:${body.action}`,
+    onDone?: () => void,
+  ) => {
     if (extension.needs_relogin && ["apply", "repair", "pause", "resume"].includes(body.action)) {
       toast(
         "A extensão está instalada, mas esta sessão do GNOME ainda não a reconhece. Saia da sessão e entre novamente; depois recarregue o Vesper.",
@@ -149,13 +222,30 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     }
     void run(
       key,
-      () => api("/api/live-wallpaper", { method: "POST", body }),
+      async () => {
+        const result = await api<{ state?: AppState; message?: string }>("/api/live-wallpaper", {
+          method: "POST",
+          body,
+        });
+        onDone?.();
+        return result;
+      },
       fallback,
     );
   };
 
   const saveLiveSettings = () =>
-    liveAction({ action: "settings", ...liveDraft }, "Configurações do papel de parede vivo aplicadas.", "lw:settings");
+    liveAction(
+      {
+        action: "settings",
+        ...liveDraft,
+        // O backend trata a opção "a cada login" separadamente.
+        change_wallpaper_login: liveDraft.change_wallpaper && liveDraft.change_wallpaper_login,
+        change_wallpaper_directory: liveDraft.change_wallpaper_directory.trim(),
+      },
+      "Configurações do papel de parede vivo aplicadas.",
+      "lw:settings",
+    );
 
   const toggleLive = () => {
     if (live.active) {
@@ -170,16 +260,93 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     liveAction({ action: "apply", video_path: videoPath }, "Papel de parede vivo ativado.");
   };
 
-  const prepareGdm = () =>
-    run(
+  const activateVideo = (item: Json) => {
+    if (live.active && liveCurrent.video_path === item.path) {
+      if (live.paused) {
+        liveAction({ action: "resume" }, "Vídeo retomado.");
+      } else {
+        toast(`“${String(item.name)}” já é o papel de parede vivo ativo.`, "success", 4000);
+      }
+      return;
+    }
+    liveAction({ action: "apply", video_path: item.path }, "Papel de parede vivo atualizado.");
+  };
+
+  // Fonte escolhida para o quadro do GDM.
+  type GdmChoice = { path: string; version: string; video: boolean };
+  const currentVideo: GdmChoice | null =
+    live.active && liveCurrent.video_path
+      ? {
+          path: String(liveCurrent.video_path),
+          version: String(liveCurrent.video_version ?? ""),
+          video: true,
+        }
+      : null;
+  const currentWallpaper: GdmChoice | null = current.preview_path
+    ? {
+        path: String(current.preview_path),
+        version: String(current.preview_version ?? ""),
+        video: false,
+      }
+    : null;
+  const selectedLibraryItem = library.find((item) => String(item.path) === gdmLibraryPath) ?? library[0];
+  let gdmChoice: GdmChoice | null = null;
+  if (gdmSource === "library" && selectedLibraryItem) {
+    gdmChoice = {
+      path: String(selectedLibraryItem.path),
+      version: String(selectedLibraryItem.version ?? ""),
+      video: false,
+    };
+  } else if (gdmSource === "video") {
+    gdmChoice = currentVideo;
+  } else if (gdmSource === "wallpaper") {
+    gdmChoice = currentWallpaper;
+  } else if (gdmSource === "auto") {
+    gdmChoice = currentVideo ?? currentWallpaper;
+  }
+  const gdmPreviewSrc =
+    gdmSource === "prepared"
+      ? gdm.poster_url
+        ? String(gdm.poster_url)
+        : ""
+      : gdmChoice
+        ? gdmChoice.video
+          ? videoThumbUrl(gdmChoice.path, gdmChoice.version)
+          : thumbUrl(gdmChoice.path, gdmChoice.version)
+        : "";
+  const gdmChoiceLabel = gdmSource === "prepared"
+    ? "Último JPEG preparado para instalação"
+    : gdmChoice
+      ? `${gdmChoice.video ? "Quadro do vídeo" : "Imagem"}: ${basename(gdmChoice.path)}`
+      : "Escolha uma fonte disponível.";
+
+  const prepareGdm = () => {
+    if (!gdmChoice) {
+      toast("Escolha uma fonte disponível para o GDM.", "error", 6000);
+      return;
+    }
+    void run(
       "gdm-generate",
-      () =>
-        api("/api/wallpaper/gdm-poster", {
-          method: "POST",
-          body: { source: "current", path: "", expected_path: "", version: "" },
-        }),
+      async () => {
+        const result = await api<{ state?: AppState; message?: string; commands?: string[] }>(
+          "/api/wallpaper/gdm-poster",
+          {
+            method: "POST",
+            body: {
+              source: gdmSource,
+              path: gdmSource === "library" ? gdmChoice.path : "",
+              expected_path: gdmChoice.path,
+              version: gdmChoice.version,
+            },
+          },
+        );
+        setGdmCommands((result.commands ?? []).join("\n"));
+        setGdmSource("prepared");
+        return result;
+      },
       "Imagem do GDM preparada.",
     );
+  };
 
   const installGdm = () => {
     if (!gdm.poster_url) {
@@ -200,9 +367,57 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     ? live.paused
       ? { label: "Vídeo pausado", tone: "warn" as const }
       : { label: "Vídeo ativo", tone: "ok" as const }
-    : extension.enabled
-      ? { label: "Extensão carregada", tone: "subtle" as const }
-      : { label: "Desativado", tone: "subtle" as const };
+    : extension.needs_relogin
+      ? { label: "Relogin necessário", tone: "warn" as const }
+      : extension.enabled
+        ? { label: "Extensão carregada", tone: "subtle" as const }
+        : { label: "Desativado", tone: "subtle" as const };
+
+  const pickerInitial =
+    picker === "static"
+      ? staticFolders[0] ?? ""
+      : picker === "live"
+        ? liveFolders[0] ?? ""
+        : liveDraft.change_wallpaper_directory;
+
+  const pickerTitle =
+    picker === "static"
+      ? "Pasta das imagens de papel de parede"
+      : picker === "live"
+        ? "Pasta dos vídeos (live wallpapers)"
+        : "Pasta da rotação de vídeos do Live Core";
+
+  const chooseFolder = (path: string) => {
+    if (picker === "liveDir") {
+      setLiveField("change_wallpaper_directory", path);
+      return;
+    }
+    if (picker === "static") {
+      setLibraryFolder("__all__");
+      void run(
+        "folders-static",
+        () =>
+          api("/api/wallpaper/library-config", {
+            method: "POST",
+            body: { static_folders: [path] },
+          }),
+        "Pasta das imagens atualizada.",
+      );
+      return;
+    }
+    if (picker === "live") {
+      setLiveFolder("__all__");
+      void run(
+        "folders-live",
+        () =>
+          api("/api/wallpaper/library-config", {
+            method: "POST",
+            body: { live_folders: [path] },
+          }),
+        "Pasta dos vídeos atualizada.",
+      );
+    }
+  };
 
   return (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -210,6 +425,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         title="Papéis de parede"
         description="Escolha uma imagem, programe uma rotação ou use um vídeo como fundo."
       />
+
       <Card
         wide
         title="Papel de parede atual"
@@ -292,7 +508,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       >
         <div className="grid gap-4">
           <Note>
-            {rotation.path ? String(rotation.path) : "Configure a pasta estática na Biblioteca."}
+            {rotation.path ? shortHome(String(rotation.path)) : "Configure a pasta de imagens na Biblioteca."}
           </Note>
           {rotation.error && <Note tone="warn">{String(rotation.error)}</Note>}
           <div className="grid gap-4 sm:grid-cols-3">
@@ -342,6 +558,34 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         subtitle="Clique em uma imagem para aplicá-la como papel de parede fixo."
         aside={<Pill>{library.length} imagens</Pill>}
       >
+        <div className="mb-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Pasta de imagens" hint="As imagens e a rotação usam esta pasta.">
+            <button
+              type="button"
+              onClick={() => setPicker("static")}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-left text-sm text-slate-100 transition hover:border-slate-500"
+            >
+              <span className="min-w-0 truncate" title={staticFolders[0] ?? ""}>
+                {staticFolders[0] ? shortHome(staticFolders[0]) : "Escolher pasta…"}
+              </span>
+              <FolderOpen className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+            </button>
+          </Field>
+          <Field label="Filtrar por pasta">
+            <Select
+              value={selectedLibraryFolder}
+              onChange={(event) => setLibraryFolder(event.target.value)}
+              disabled={libraryFolders.length === 0}
+            >
+              <option value="__all__">Todas as pastas</option>
+              {libraryFolders.map((folder) => (
+                <option key={folder} value={folder}>
+                  {shortHome(folder)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
         <TextInput
           type="search"
           aria-label="Buscar imagens por nome ou pasta"
@@ -351,7 +595,11 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
           className="mb-4"
         />
         {filteredLibrary.length === 0 ? (
-          <Note>Nenhuma imagem encontrada.</Note>
+          <Note>
+            {library.length === 0
+              ? "Nenhuma imagem encontrada. Escolha a pasta de imagens acima."
+              : "Nenhuma imagem encontrada para este filtro."}
+          </Note>
         ) : (
           <div className="grid max-h-80 grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4 lg:grid-cols-6">
             {filteredLibrary.map((item) => (
@@ -383,130 +631,275 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         subtitle="Reproduza vídeos na área de trabalho com a extensão Live Core."
         aside={<Pill tone={liveState.tone}>{liveState.label}</Pill>}
       >
-        <div className="grid gap-4 md:grid-cols-[1.1fr_1fr]">
-          <div className="flex flex-col gap-3">
-            <Note>
-              {extension.installed
-                ? extension.enabled
+        <div className="grid gap-4">
+          <Note tone={extension.needs_relogin ? "warn" : "muted"}>
+            {!extension.installed
+              ? "A extensão Live Core não está instalada — ela acompanha o Vesper; reinstale o pacote para restaurá-la."
+              : extension.needs_relogin
+                ? "Live Core instalada, mas esta sessão do GNOME ainda não a carregou. Saia da sessão e entre novamente para usar o vídeo."
+                : extension.enabled
                   ? `Extensão ativa · renderer ${extension.renderer_processes ?? 0} processo(s)`
-                  : "Extensão instalada, mas desabilitada."
-                : "Extensão Live Core ainda não instalada."}
+                  : "Extensão instalada, mas desabilitada."}
+          </Note>
+          {liveCurrent.video_name && (
+            <Note>
+              Vídeo atual: <strong className="text-slate-300">{String(liveCurrent.video_name)}</strong>
+              {live.paused ? " · pausado" : ""}
             </Note>
-            {liveCurrent.video_name && (
-              <Note>
-                Vídeo atual: <strong className="text-slate-300">{String(liveCurrent.video_name)}</strong>
-              </Note>
-            )}
-            <div className="flex flex-wrap gap-2">
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant={live.active ? "ghost" : "primary"}
+              disabled={
+                pending === "lw:apply" ||
+                pending === "lw:stop" ||
+                !extension.installed ||
+                extension.needs_relogin ||
+                (!live.active && !liveCurrent.video_path && liveVideos.length === 0)
+              }
+              onClick={toggleLive}
+            >
+              {live.active ? "Desativar papel vivo" : "Ativar papel vivo"}
+            </Button>
+            {live.active && (
               <Button
-                variant={live.active ? "ghost" : "primary"}
-                disabled={pending === "lw:apply" || pending === "lw:stop"}
-                onClick={toggleLive}
-              >
-                {live.active ? "Desativar papel vivo" : "Ativar papel vivo"}
-              </Button>
-              {live.active && (
-                <Button
-                  disabled={pending === "lw:pause" || pending === "lw:resume"}
-                  onClick={() =>
-                    liveAction(
-                      { action: live.paused ? "resume" : "pause" },
-                      live.paused ? "Vídeo retomado." : "Vídeo pausado.",
-                    )
-                  }
-                >
-                  {live.paused ? "Retomar" : "Pausar"}
-                </Button>
-              )}
-              <Button
-                disabled={pending === "lw:restore"}
+                disabled={pending === "lw:pause" || pending === "lw:resume"}
                 onClick={() =>
-                  liveAction({ action: "restore" }, "Renderização do papel de parede vivo restaurada.")
+                  liveAction(
+                    { action: live.paused ? "resume" : "pause" },
+                    live.paused ? "Vídeo retomado." : "Vídeo pausado.",
+                  )
                 }
               >
-                Restaurar renderização
+                {live.paused ? "Retomar" : "Pausar"}
               </Button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Field label="Volume">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={liveDraft.volume}
-                  onChange={(event) =>
-                    setLiveDraft((prev) => ({ ...prev, volume: Number(event.target.value) }))
-                  }
-                  className="w-full accent-indigo-500"
-                />
-              </Field>
-              <Field label="Enquadramento do vídeo">
+            )}
+            <Button
+              disabled={pending === "lw:battery_saver" || !extension.installed}
+              onClick={() =>
+                liveAction(
+                  { action: "battery_saver" },
+                  "Modo economia aplicado: pausa na bateria, com janelas cobrindo o fundo e na tela de bloqueio.",
+                )
+              }
+              title="Pausa o vídeo quando ninguém pode estar vendo: bateria, janelas por cima, foco em outra janela e tela de bloqueio"
+            >
+              Modo economia
+            </Button>
+            <Button
+              disabled={pending === "lw:restore" || !extension.installed}
+              onClick={() =>
+                liveAction({ action: "restore" }, "Renderização do papel de parede vivo restaurada.")
+              }
+            >
+              Restaurar renderização
+            </Button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label={`Volume · ${liveDraft.volume}%`}>
+              <input
+                type="range"
+                aria-label="Volume do vídeo"
+                min={0}
+                max={100}
+                step={5}
+                value={liveDraft.volume}
+                onChange={(event) => setLiveField("volume", Number(event.target.value))}
+                className="w-full accent-indigo-500"
+              />
+            </Field>
+            <Field label="Enquadramento do vídeo">
+              <Select
+                value={liveDraft.content_fit}
+                onChange={(event) => setLiveField("content_fit", Number(event.target.value))}
+              >
+                {fits.map((entry) => (
+                  <option key={String(entry.value)} value={String(entry.value)}>
+                    {String(entry.label)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Pausar automaticamente">
+              <Select
+                value={liveDraft.pause_on_fullscreen}
+                onChange={(event) => setLiveField("pause_on_fullscreen", Number(event.target.value))}
+              >
+                {pauseModes.map((mode) => (
+                  <option key={String(mode.value)} value={String(mode.value)}>
+                    {String(mode.label)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Raio do canto (px)">
+              <TextInput
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={liveDraft.corner_radius}
+                onChange={(event) => setLiveField("corner_radius", Number(event.target.value))}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <Check
+              checked={liveDraft.mute}
+              onChange={(value) => setLiveField("mute", value)}
+              label="Sem som"
+            />
+            <Check
+              checked={liveDraft.show_on_lock_screen}
+              onChange={(value) => setLiveField("show_on_lock_screen", value)}
+              label="Mostrar na tela de bloqueio"
+            />
+            <Check
+              checked={liveDraft.random_start}
+              onChange={(value) => setLiveField("random_start", value)}
+              label="Início aleatório"
+            />
+            <Check
+              checked={liveDraft.change_wallpaper}
+              onChange={(value) => setLiveField("change_wallpaper", value)}
+              label="Rotacionar vídeos do papel de parede vivo"
+            />
+          </div>
+          {liveDraft.change_wallpaper && (
+            <div className="grid gap-4 rounded-xl border border-slate-800/70 bg-slate-950/30 p-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Trocar vídeo">
                 <Select
-                  value={liveDraft.content_fit}
+                  value={liveDraft.change_wallpaper_login ? "login" : "interval"}
                   onChange={(event) =>
-                    setLiveDraft((prev) => ({ ...prev, content_fit: Number(event.target.value) }))
+                    setLiveField("change_wallpaper_login", event.target.value === "login")
                   }
                 >
-                  {fits.map((entry) => (
-                    <option key={entry.value} value={entry.value}>
-                      {entry.label}
-                    </option>
-                  ))}
+                  <option value="interval">Por intervalo</option>
+                  <option value="login">Somente a cada login</option>
                 </Select>
               </Field>
+              <Field label="Tempo da rotação (minutos)">
+                <TextInput
+                  type="number"
+                  min={1}
+                  max={1440}
+                  step={1}
+                  value={liveDraft.change_wallpaper_interval}
+                  disabled={liveDraft.change_wallpaper_login}
+                  onChange={(event) =>
+                    setLiveField("change_wallpaper_interval", Number(event.target.value))
+                  }
+                />
+              </Field>
+              <Field label="Ordem da rotação de vídeos">
+                <Select
+                  value={liveDraft.change_wallpaper_mode}
+                  onChange={(event) =>
+                    setLiveField("change_wallpaper_mode", Number(event.target.value))
+                  }
+                >
+                  <option value={0}>Sequencial</option>
+                  <option value={1}>Sequencial inversa</option>
+                  <option value={2}>Aleatória</option>
+                </Select>
+              </Field>
+              <Field
+                label="Pasta da rotação (Live Core)"
+                hint="Use uma pasta com vídeos para a rotação automática."
+              >
+                <button
+                  type="button"
+                  onClick={() => setPicker("liveDir")}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-left text-sm text-slate-100 transition hover:border-slate-500"
+                >
+                  <span className="min-w-0 truncate" title={liveDraft.change_wallpaper_directory}>
+                    {liveDraft.change_wallpaper_directory
+                      ? shortHome(liveDraft.change_wallpaper_directory)
+                      : "Escolher pasta…"}
+                  </span>
+                  <FolderOpen className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                </button>
+              </Field>
             </div>
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              <Check
-                checked={liveDraft.mute}
-                onChange={(value) => setLiveDraft((prev) => ({ ...prev, mute: value }))}
-                label="Sem som"
-              />
-              <Check
-                checked={liveDraft.show_on_lock_screen}
-                onChange={(value) => setLiveDraft((prev) => ({ ...prev, show_on_lock_screen: value }))}
-                label="Mostrar na tela de bloqueio"
-              />
-              <Check
-                checked={liveDraft.random_start}
-                onChange={(value) => setLiveDraft((prev) => ({ ...prev, random_start: value }))}
-                label="Início aleatório"
-              />
-              <Check
-                checked={liveDraft.change_wallpaper}
-                onChange={(value) => setLiveDraft((prev) => ({ ...prev, change_wallpaper: value }))}
-                label="Trocar wallpaper (intervalo)"
-              />
-            </div>
-            <div>
-              <Button variant="primary" onClick={saveLiveSettings} disabled={pending === "lw:settings"}>
-                {pending === "lw:settings" ? "Salvando…" : "Salvar configurações do vídeo"}
-              </Button>
-            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="primary"
+              onClick={saveLiveSettings}
+              disabled={pending === "lw:settings" || !extension.installed || !extension.schema_available}
+            >
+              {pending === "lw:settings" ? "Salvando…" : "Salvar configurações do vídeo"}
+            </Button>
+            {liveDirty && <Note tone="warn">Alterações ainda não salvas.</Note>}
           </div>
-          <div className="flex flex-col gap-2">
-            <strong className="text-xs font-medium tracking-wide text-slate-400 uppercase">
-              Vídeos da biblioteca ({liveVideos.length})
-            </strong>
-            <TextInput
-              type="search"
-              aria-label="Buscar vídeos"
-              value={liveSearch}
-              onChange={(event) => setLiveSearch(event.target.value)}
-              placeholder="Buscar vídeos…"
-            />
-            <div className="grid max-h-72 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
-              {filteredVideos.map((item) => (
+        </div>
+      </Card>
+
+      <Card
+        wide
+        title="Biblioteca de live wallpapers"
+        subtitle="Clique em um vídeo para aplicá-lo como papel de parede vivo."
+        aside={<Pill>{liveVideos.length} vídeos</Pill>}
+      >
+        <div className="mb-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Pasta de vídeos" hint="Os vídeos exibidos abaixo vêm desta pasta.">
+            <button
+              type="button"
+              onClick={() => setPicker("live")}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-left text-sm text-slate-100 transition hover:border-slate-500"
+            >
+              <span className="min-w-0 truncate" title={liveFolders[0] ?? ""}>
+                {liveFolders[0] ? shortHome(liveFolders[0]) : "Escolher pasta…"}
+              </span>
+              <FolderOpen className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+            </button>
+          </Field>
+          <Field label="Filtrar por pasta">
+            <Select
+              value={selectedLiveFolder}
+              onChange={(event) => setLiveFolder(event.target.value)}
+              disabled={liveFoldersFound.length === 0}
+            >
+              <option value="__all__">Todas as pastas</option>
+              {liveFoldersFound.map((folder) => (
+                <option key={folder} value={folder}>
+                  {shortHome(folder)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <TextInput
+          type="search"
+          aria-label="Buscar vídeos"
+          value={liveSearch}
+          onChange={(event) => setLiveSearch(event.target.value)}
+          placeholder="Buscar vídeos…"
+          className="mb-4"
+        />
+        {filteredVideos.length === 0 ? (
+          <Note>
+            {liveVideos.length === 0
+              ? "Nenhum vídeo encontrado. Escolha a pasta de vídeos acima."
+              : "Nenhum vídeo encontrado para este filtro."}
+          </Note>
+        ) : (
+          <div className="grid max-h-80 grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-5">
+            {filteredVideos.map((item) => {
+              const activeVideo = live.active && liveCurrent.video_path === item.path;
+              return (
                 <button
                   key={item.path}
                   type="button"
                   title={String(item.name)}
-                  onClick={() =>
-                    liveAction(
-                      { action: "apply", video_path: item.path },
-                      "Papel de parede vivo atualizado.",
-                    )
+                  onClick={() => activateVideo(item)}
+                  className={
+                    "group cursor-pointer overflow-hidden rounded-lg border bg-slate-950/50 text-left transition " +
+                    (activeVideo
+                      ? "border-indigo-400 ring-1 ring-indigo-400/50"
+                      : "border-slate-800 hover:border-indigo-500")
                   }
-                  className="group cursor-pointer overflow-hidden rounded-lg border border-slate-800 bg-slate-950/50 text-left transition hover:border-indigo-500"
                 >
                   <img
                     src={videoThumbUrl(String(item.path))}
@@ -514,14 +907,19 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                     loading="lazy"
                     className="aspect-video w-full object-cover"
                   />
-                  <span className="block truncate px-2 py-1.5 text-[11px] text-slate-400">
-                    {String(item.name)}
+                  <span className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px]">
+                    <span className="min-w-0 truncate text-slate-400">{String(item.name)}</span>
+                    {activeVideo && (
+                      <span className="shrink-0 text-[10px] font-medium text-indigo-300">
+                        {live.paused ? "Pausado" : "Ativo"}
+                      </span>
+                    )}
                   </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        </div>
+        )}
       </Card>
 
       <Card
@@ -536,11 +934,15 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       >
         <div className="grid gap-4 md:grid-cols-[1fr_1.2fr]">
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
-            {gdm.poster_url ? (
-              <img src={String(gdm.poster_url)} alt="Prévia do GDM" className="aspect-video w-full object-cover" />
+            {gdmPreviewSrc ? (
+              <img
+                src={gdmPreviewSrc}
+                alt="Prévia da imagem do GDM"
+                className="aspect-video w-full object-cover"
+              />
             ) : (
               <div className="flex aspect-video items-center justify-center text-sm text-slate-500">
-                Nenhuma imagem do GDM preparada
+                Nenhuma imagem disponível
               </div>
             )}
           </div>
@@ -550,6 +952,34 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                 ? "Bluefin/GNOME OS com org.gnome.Shell@gdm.service: a imagem é aplicada por sobreposição do greeter (requer administrador)."
                 : "Método legado via dconf; a instalação usa pkexec."}
             </Note>
+            <Field label="Fonte da imagem">
+              <Select value={gdmSource} onChange={(event) => setGdmSource(event.target.value)}>
+                <option value="auto">Vídeo atual ou wallpaper atual</option>
+                <option value="video">Quadro do vídeo atual</option>
+                <option value="wallpaper">Wallpaper atual</option>
+                <option value="library">Imagem da biblioteca</option>
+                <option value="prepared" disabled={!gdm.poster_exists}>
+                  Última imagem preparada
+                </option>
+              </Select>
+            </Field>
+            {gdmSource === "library" && (
+              <Field label="Imagem da biblioteca">
+                <Select
+                  value={selectedLibraryItem ? String(selectedLibraryItem.path) : ""}
+                  onChange={(event) => setGdmLibraryPath(event.target.value)}
+                  disabled={library.length === 0}
+                >
+                  {library.length === 0 && <option value="">Nenhuma imagem na biblioteca</option>}
+                  {library.map((item) => (
+                    <option key={String(item.path)} value={String(item.path)}>
+                      {String(item.name)} — {shortHome(String(item.folder ?? ""))}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            <Note>{gdmChoiceLabel}</Note>
             {!gdm.ffmpeg && (
               <Note tone="warn">ffmpeg não encontrado no host: quadros de vídeo não podem ser extraídos.</Note>
             )}
@@ -557,7 +987,11 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
               <Button
                 variant="primary"
                 onClick={prepareGdm}
-                disabled={pending === "gdm-generate"}
+                disabled={
+                  pending === "gdm-generate" ||
+                  gdmSource === "prepared" ||
+                  !gdmChoice
+                }
               >
                 {pending === "gdm-generate" ? "Gerando…" : "Preparar imagem do GDM"}
               </Button>
@@ -568,12 +1002,29 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                 {pending === "gdm-install" ? "Instalando…" : "Instalar no GDM (pedir senha)"}
               </Button>
             </div>
+            {gdmCommands && (
+              <div>
+                <Note>Alternativa manual à instalação pelo botão:</Note>
+                <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-950/70 p-3 text-[11px] text-slate-300">
+                  {gdmCommands}
+                </pre>
+              </div>
+            )}
             <Note>
               Salve o trabalho e reinicie o computador para iniciar uma nova sessão do greeter.
             </Note>
           </div>
         </div>
       </Card>
+
+      {picker && (
+        <FolderPicker
+          title={pickerTitle}
+          initialPath={pickerInitial || String(state.app?.home ?? "")}
+          onClose={() => setPicker(null)}
+          onSelect={chooseFolder}
+        />
+      )}
     </div>
   );
 }
