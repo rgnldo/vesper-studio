@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, Check, Field, Note, PageHeader, Pill, Select, TextInput } from "../components/ui";
+import { Button, Card, Check, Field, Note, PageHeader, Pill, Select, Switch, TextInput } from "../components/ui";
 import { api } from "../lib/api";
 import type { AppState, Json, ToastKind } from "../lib/types";
 
@@ -372,21 +372,25 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                         )}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <Check
-                          checked={Boolean(item.enabled)}
-                          onChange={(value) =>
-                            void run(
-                              `startup-toggle:${id}`,
-                              () =>
-                                api("/api/startup-apps/toggle", {
-                                  method: "POST",
-                                  body: { id, enabled: value },
-                                }),
-                              "Inicialização atualizada.",
-                            )
-                          }
-                          label="Iniciar"
-                        />
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-slate-400">Iniciar</span>
+                          <Switch
+                            checked={Boolean(item.enabled)}
+                            disabled={pending === `startup-toggle:${id}`}
+                            label={`Iniciar ${name} com a sessão`}
+                            onChange={(value) =>
+                              void run(
+                                `startup-toggle:${id}`,
+                                () =>
+                                  api("/api/startup-apps/toggle", {
+                                    method: "POST",
+                                    body: { id, enabled: value },
+                                  }),
+                                "Inicialização atualizada.",
+                              )
+                            }
+                          />
+                        </div>
                         <Button
                           disabled={pending === `startup-remove:${id}`}
                           onClick={() =>

@@ -10,6 +10,7 @@ import {
   PageHeader,
   Pill,
   Select,
+  Switch,
   TextInput,
 } from "../components/ui";
 import { api, imageUrl, thumbUrl, videoThumbUrl } from "../lib/api";
@@ -132,7 +133,8 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     }
   };
 
-  const singleActive = current.kind === "single" && !current.is_rotation_active;
+  const rotationActive = !live.active && (rotation.active || rotation.login);
+  const singleActive = !live.active && current.kind === "single" && !rotationActive;
   const rotationItems: Json[] = rotation.items ?? [];
   const rotationKey = [
     String(rotation.path ?? ""),
@@ -229,9 +231,11 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
   ) => {
     if (extension.needs_relogin && ["apply", "repair", "pause", "resume"].includes(body.action)) {
       toast(
-        "A extensão está instalada, mas esta sessão do GNOME ainda não a reconhece. Saia da sessão e entre novamente; depois recarregue o Vesper.",
+        extension.script_stale
+          ? "O Live Core foi atualizado, mas esta sessão do GNOME ainda está usando a versão anterior. Saia da sessão e entre novamente para aplicar a integração com o Blur my Shell."
+          : "A extensão está instalada, mas esta sessão do GNOME ainda não a reconhece. Saia da sessão e entre novamente; depois recarregue o Vesper.",
         "error",
-        10000,
+        12000,
       );
       return;
     }
@@ -375,15 +379,15 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
     );
   };
 
-  const previewSrc = current.preview_path
+  const previewSrc = currentVideo ? videoThumbUrl(currentVideo.path, currentVideo.version) : current.preview_path
     ? imageUrl(String(current.preview_path), current.preview_version)
     : "";
-  const liveState = live.active
-    ? live.paused
-      ? { label: "Vídeo pausado", tone: "warn" as const }
-      : { label: "Vídeo ativo", tone: "ok" as const }
-    : extension.needs_relogin
-      ? { label: "Relogin necessário", tone: "warn" as const }
+  const liveState = extension.needs_relogin
+    ? { label: "Relogin necessário", tone: "warn" as const }
+    : live.active
+      ? live.paused
+        ? { label: "Vídeo pausado", tone: "warn" as const }
+        : { label: "Vídeo ativo", tone: "ok" as const }
       : extension.enabled
         ? { label: "Extensão carregada", tone: "subtle" as const }
         : { label: "Desativado", tone: "subtle" as const };
@@ -445,8 +449,8 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         wide
         title="Papel de parede atual"
         aside={
-          <Pill tone={current.is_rotation_active ? "ok" : "subtle"}>
-            {current.is_rotation_active
+          <Pill tone={live.active ? liveState.tone : rotationActive ? "ok" : "subtle"}>
+            {live.active ? liveState.label : rotationActive
               ? "Rotação ativa"
               : current.kind === "single"
                 ? "Imagem fixa"
@@ -473,17 +477,20 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
           <div className="flex flex-col gap-3">
             <div>
               <strong className="block text-sm text-slate-100">
-                {current.preview_path ? basename(String(current.preview_path)) : "Papel de parede do sistema"}
+                {currentVideo ? basename(currentVideo.path) : current.preview_path ? basename(String(current.preview_path)) : "Papel de parede do sistema"}
               </strong>
               <Note>
-                {current.is_rotation_active
+                {live.active
+                  ? "Ao desativar o vídeo, o fundo anterior volta a aparecer."
+                  : rotation.login ? "A imagem muda a cada login."
+                  : current.is_rotation_active
                   ? `Rotação: ${rotationItems.length} imagens · ${rotation.active_index + 1} ativa`
                   : current.kind === "single"
                     ? "Imagem fixa aplicada pelo Vesper."
                     : "Usando o papel de parede padrão do Bluefin."}
               </Note>
             </div>
-            <Field label="Enquadramento">
+            {!live.active && <Field label="Enquadramento">
               <Select value={pictureOption} onChange={(event) => changePictureOptions(event.target.value)}>
                 {pictureOptions.map((option) => (
                   <option key={option} value={option}>
@@ -491,15 +498,29 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                   </option>
                 ))}
               </Select>
-            </Field>
+            </Field>}
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/45 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-100">Imagem fixa</p>
+                <Note>
+                  {singleActive
+                    ? "Ativa. Desative para voltar ao fundo padrão do Bluefin."
+                    : "Ative para aplicar a imagem selecionada acima."}
+                </Note>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                {(pending.startsWith("single:") || pending === "bluefin-default") && (
+                  <span className="text-xs text-slate-400">Aplicando…</span>
+                )}
+                <Switch
+                  checked={Boolean(singleActive)}
+                  disabled={pending.startsWith("single:") || pending === "bluefin-default"}
+                  label={singleActive ? "Desativar imagem fixa" : "Ativar imagem fixa"}
+                  onChange={toggleStatic}
+                />
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant={singleActive ? "ghost" : "primary"}
-                disabled={pending.startsWith("single:") || pending === "bluefin-default"}
-                onClick={toggleStatic}
-              >
-                {singleActive ? "Desativar imagem fixa" : "Ativar imagem fixa"}
-              </Button>
               <Button
                 disabled={pending === "bluefin-default"}
                 onClick={() =>
@@ -519,14 +540,16 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
 
       <Card
         wide
-        title="Rotação automática"
-        subtitle="Defina quando trocar as imagens da pasta selecionada."
-        aside={<Pill tone={rotation.active ? "ok" : "subtle"}>{rotationDraft.length} imagens</Pill>}
+        title="Rotação de imagens"
+        aside={<Pill tone={rotationActive ? "ok" : "subtle"}>{rotationActive ? "Ativa" : "Inativa"}</Pill>}
       >
-        <div className="grid gap-4">
-          <Note>
-            {rotation.path ? shortHome(String(rotation.path)) : "Configure a pasta de imagens na Biblioteca."}
-          </Note>
+        <details>
+          <summary className="cursor-pointer text-sm text-slate-300 hover:text-white">
+            Configurar rotação · {rotationDraft.length} imagens
+            {rotationMissing > 0 && ` · ${rotationMissing} ausente(s)`}
+          </summary>
+        <div className="mt-4 grid gap-4">
+          {live.active && <Note>Salvar a rotação desativa o vídeo e exibe as imagens selecionadas.</Note>}
           {rotation.error && <Note tone="warn">{String(rotation.error)}</Note>}
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -652,18 +675,19 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
               {pending === "rotation" ? "Salvando…" : "Salvar rotação"}
             </Button>
             <Note>
-              {rotation.active
+              {rotationActive && rotation.login ? "Ativa · a cada login" : rotationActive
                 ? `Ativa · próxima troca em ${rotation.next_seconds ?? "—"} s`
                 : "Rotação inativa"}
             </Note>
           </div>
         </div>
+        </details>
       </Card>
 
       <Card
         wide
         title="Biblioteca de imagens"
-        subtitle="Clique em uma imagem para aplicá-la como papel de parede fixo."
+        subtitle={live.active ? "Escolher uma imagem desativa o vídeo e aplica o fundo fixo." : "Clique em uma imagem para aplicá-la como papel de parede fixo."}
         aside={<Pill>{library.length} imagens</Pill>}
       >
         <div className="mb-4 grid gap-4 sm:grid-cols-2">
@@ -746,7 +770,9 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
             {!extension.installed
               ? "A extensão Live Core não está instalada — ela acompanha o Vesper; reinstale o pacote para restaurá-la."
               : extension.needs_relogin
-                ? "Live Core instalada, mas esta sessão do GNOME ainda não a carregou. Saia da sessão e entre novamente para usar o vídeo."
+                ? extension.script_stale
+                  ? "Live Core foi atualizada, mas esta sessão do GNOME ainda está usando a versão anterior. Saia da sessão e entre novamente para aplicar a integração com o Blur my Shell."
+                  : "Live Core instalada, mas esta sessão do GNOME ainda não a carregou. Saia da sessão e entre novamente para usar o vídeo."
                 : extension.enabled
                   ? `Extensão ativa · renderer ${extension.renderer_processes ?? 0} processo(s)`
                   : "Extensão instalada, mas desabilitada."}
@@ -763,20 +789,34 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
               {live.paused ? " · pausado" : ""}
             </Note>
           )}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/45 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-100">Papel de parede vivo</p>
+              <Note>
+                {live.active
+                  ? "Ativo. Desative para voltar ao fundo anterior."
+                  : "Ative para reproduzir o vídeo selecionado."}
+              </Note>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {(pending === "lw:apply" || pending === "lw:stop") && (
+                <span className="text-xs text-slate-400">Aplicando…</span>
+              )}
+              <Switch
+                checked={Boolean(live.active)}
+                disabled={
+                  pending === "lw:apply" ||
+                  pending === "lw:stop" ||
+                  !extension.installed ||
+                  (extension.needs_relogin && !live.active) ||
+                  (!live.active && !liveCurrent.video_path && liveVideos.length === 0)
+                }
+                label={live.active ? "Desativar papel vivo" : "Ativar papel vivo"}
+                onChange={toggleLive}
+              />
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant={live.active ? "ghost" : "primary"}
-              disabled={
-                pending === "lw:apply" ||
-                pending === "lw:stop" ||
-                !extension.installed ||
-                extension.needs_relogin ||
-                (!live.active && !liveCurrent.video_path && liveVideos.length === 0)
-              }
-              onClick={toggleLive}
-            >
-              {live.active ? "Desativar papel vivo" : "Ativar papel vivo"}
-            </Button>
             {live.active && (
               <Button
                 disabled={pending === "lw:pause" || pending === "lw:resume"}
@@ -860,7 +900,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
               />
             </Field>
           </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <Check
               checked={liveDraft.mute}
               onChange={(value) => setLiveField("mute", value)}

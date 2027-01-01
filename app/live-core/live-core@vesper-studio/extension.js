@@ -527,7 +527,6 @@ import * as Main2 from "resource:///org/gnome/shell/ui/main.js";
 import * as Workspace from "resource:///org/gnome/shell/ui/workspace.js";
 import * as WorkspaceThumbnail from "resource:///org/gnome/shell/ui/workspaceThumbnail.js";
 var logger3 = new Logger("override");
-var BACKGROUND_RELOAD_REFRESH_DELAY_MS = 500;
 var GnomeShellOverride = class {
   // Method patching, plus the original get_window_actors captured from our override of it
   // (the override hides renderer windows, so LiveWallpaper uses this to still find them).
@@ -543,9 +542,20 @@ var GnomeShellOverride = class {
   }
   reloadBackgrounds() {
     logger3.debug("Reloading backgrounds");
-    this.wallpaperActors.forEach((actor) => actor.destroy());
-    this.wallpaperActors.clear();
+    // BackgroundManager instances created before Live Core (including Blur my
+    // Shell) share the desktop Background. Notify that source just as GNOME
+    // Settings does, so every consumer swaps its actor without a URI write.
     global.compositor.get_laters().add(Meta2.LaterType.BEFORE_REDRAW, () => {
+      const managers = Main2.layoutManager._bgManagers ?? [];
+      const backgrounds = new Set(managers.map(manager =>
+        manager.backgroundActor?.content?.background));
+      if (backgrounds.size && [...backgrounds].every(bg =>
+        typeof bg?._emitChangedSignal === "function")) {
+        for (const background of backgrounds)
+          background._emitChangedSignal();
+        return GLib3.SOURCE_REMOVE;
+      }
+      // Fallback for Shell versions without the shared change notification.
       Main2.layoutManager._updateBackgrounds();
       if (Main2.screenShield?._dialog?._updateBackgrounds != null)
         Main2.screenShield._dialog._updateBackgrounds();
@@ -553,13 +563,6 @@ var GnomeShellOverride = class {
         Main2.overview._overview._controls._workspacesDisplay._updateWorkspacesViews();
       } catch {
       }
-      return GLib3.SOURCE_REMOVE;
-    });
-    GLib3.timeout_add(GLib3.PRIORITY_DEFAULT, BACKGROUND_RELOAD_REFRESH_DELAY_MS, () => {
-      const { _enabledExtensions } = Main2.extensionManager;
-      if (_enabledExtensions?.includes("blur-my-shell@aunetx"))
-        Main2.layoutManager.emit("monitors-changed");
-      global.display.emit("workareas-changed");
       return GLib3.SOURCE_REMOVE;
     });
   }
@@ -705,7 +708,6 @@ var GnomeShellOverride = class {
         this.reloadLockScreenBackgrounds();
       })
     );
-    this.reloadBackgrounds();
   }
   disable() {
     logger3.debug("Removing overrides");
@@ -713,6 +715,8 @@ var GnomeShellOverride = class {
       this.settings.disconnect(id);
     this.settingsChangedIds = [];
     this.injectionManager.clear();
+    this.wallpaperActors.forEach(actor => actor.destroy());
+    this.wallpaperActors.clear();
     this.reloadBackgrounds();
   }
 };
@@ -1951,6 +1955,10 @@ var HanabiExtension = class extends Extension {
     );
     this.signalConnections.push([this.settings, showPanelMenuChangedId]);
     this.shellOverride = new GnomeShellOverride(this.settings);
+    // Shell restores patched methods in reverse extension order on lock.
+    // Install synchronously so a later extension cannot undo our filters
+    // when it is disabled in unlock-dialog. Only defer rendering.
+    this.shellOverride.enable();
     this.windowManager = new WindowManager();
     this.autoPause = new AutoPause(this);
     if (Main5.layoutManager._startingUp) {
@@ -1982,8 +1990,8 @@ var HanabiExtension = class extends Extension {
   innerEnable() {
     this.startupTimeoutId = 0;
     if (!this.settings) return;
-    logger7.debug("Activating overrides and starting renderer");
-    this.shellOverride.enable();
+    logger7.debug("Starting renderer");
+    this.shellOverride.reloadBackgrounds();
     this.windowManager.enable();
     this.autoPause.enable();
     const monitorsChangedId = Main5.layoutManager.connect(

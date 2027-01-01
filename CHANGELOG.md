@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.2.16
+
+- Live Core: quando o JavaScript da extensão é atualizado depois que a sessão
+  do GNOME iniciou, o Vesper passa a indicar “Relogin necessário” e bloqueia
+  novas ativações até sair e entrar novamente, em vez de mostrar a extensão
+  antiga como atual. A integração do vídeo com o Blur my Shell foi validada em
+  sessão GNOME 51 isolada (v78 e v81) na área de trabalho, no painel e na
+  visão geral.
+- Catálogo: busca no GNOME-Look por temas do Shell, GTK 4, ícones e cursores,
+  com prévias, autor, escolha do arquivo e download de pacotes gratuitos.
+- Catálogo: importação local de ZIP/TAR (até 128 MB) e remoção pela lixeira de
+  conjuntos do usuário que não estejam em uso. Instalações nunca substituem
+  conjuntos existentes; instaladores de terceiros não são executados.
+- Todo o Vesper: os controles de ativar e desativar usam a mesma chave
+  deslizante no estilo GNOME, azul quando ligada.
+- Compatibilidade GTK 4: temas com CSS inválido para o GTK instalado são
+  ocultados em Aparência e recusados na importação, no catálogo e na ativação
+  da camada GTK 4. O parser da versão instalada do GTK valida o CSS antes;
+  o tema em uso é preservado quando outro é recusado.
+
+## 0.2.15
+
+- Live Core: atualiza o fundo compartilhado do GNOME ao ativar, desativar e
+  retomar o vídeo, mantendo o Blur my Shell sincronizado com a área de trabalho.
+  Após abrir a atualização, saia e entre na sessão para carregar a extensão.
+- Aparência: os temas do Shell, ícones e cursores usam o mesmo cartão de
+  seleção. As prévias mostram até três amostras de cada conjunto instalado.
+
+## 0.2.14
+
+- Papéis de parede: a prévia acompanha o vídeo ativo. Aplicar uma imagem,
+  rotação ou fundo do Bluefin desliga o Live Core sem apagar o vídeo escolhido.
+- Rotação de imagens: lista recolhida, com contagem e indicação de arquivos ausentes.
+- Catálogo: ative ou desative o Blur my Shell e ajuste seis áreas individualmente
+  sem reinstalar a extensão ou reaplicar o preset.
+
+## 0.2.13
+
+- Abrir o Vesper novamente traz a janela existente para frente e mantém o
+  servidor local ativo. Removido o botão “Restaurar padrão Bluefin”.
+
+- Live Core: mantém os filtros de janelas após bloquear e desbloquear o GNOME
+  com outras extensões de papel de parede. Após a atualização, saia e entre
+  novamente na sessão para carregar o código novo.
+- Aparência: miniaturas selecionáveis de ícones e cursores instalados.
+- Temas autorais: variante Adwaita clara ou escura para aplicativos e
+  decorações GTK 3. Preserva a pasta GTK 3 existente durante a migração.
+
 ## 0.2.12
 
 - Autostart da rotação por login: removido o `sh -c` com aspas aninhadas que

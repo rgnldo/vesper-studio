@@ -28,7 +28,10 @@ export async function api<T = Record<string, any>>(
     headers["Content-Type"] = "application/json";
     headers["X-CSRF-Token"] = token;
   }
-  if (options.body !== undefined) init.body = JSON.stringify(options.body);
+  if (options.body instanceof File) {
+    headers["Content-Type"] = "application/octet-stream";
+    init.body = options.body;
+  } else if (options.body !== undefined) init.body = JSON.stringify(options.body);
 
   let response: Response;
   try {

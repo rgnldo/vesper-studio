@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 enum Backend {
     Sidecar(PathBuf),
@@ -141,25 +141,20 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let url = match start_backend(&backend) {
-        Ok(url) => url,
-        Err(message) => {
-            eprintln!("Vesper: {message}");
-            backend.stop();
-            std::process::exit(1);
-        }
-    };
-    let target: tauri::Url = match url.parse() {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            eprintln!("Vesper: URL inválida do backend: {url}");
-            backend.stop();
-            std::process::exit(1);
-        }
-    };
-
     let app = tauri::Builder::default()
+        // Register before --serve: only the primary instance owns the sidecar.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .manage(backend)
         .setup(move |app| {
+            let handle = app.state::<BackendHandle>();
+            let url = start_backend(&handle).map_err(std::io::Error::other)?;
+            let target = url.parse()?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(target))
                 .title(format!("Vesper {}", env!("CARGO_PKG_VERSION")))
                 .inner_size(1280.0, 860.0)
@@ -171,9 +166,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("erro ao iniciar a janela do Vesper");
 
-    app.run(move |_app_handle, event| {
+    app.run(move |app_handle, event| {
         if let RunEvent::Exit = event {
-            backend.stop();
+            app_handle.state::<BackendHandle>().stop();
         }
     });
 }

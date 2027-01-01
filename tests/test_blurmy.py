@@ -11,6 +11,28 @@ import server
 
 
 class BlurMyTests(unittest.TestCase):
+    def test_toggle_preserves_install_and_preset(self):
+        with patch.object(server, "run_cmd", return_value=Mock(returncode=0, stdout="")) as cmd, \
+             patch.object(server, "build_state", return_value={"blurmy": {"enabled": False}}), \
+             patch.object(server, "blurmy_install_extension") as install, \
+             patch.object(server, "blurmy_apply_preset") as preset:
+            server.blurmy_configure({"enabled": False})
+            cmd.assert_any_call(["gnome-extensions", "disable", server.BLURMY_UUID])
+            install.assert_not_called()
+            preset.assert_not_called()
+
+    def test_area_validation_and_schema(self):
+        with patch.object(server, "run_cmd") as cmd, \
+             patch.object(server, "build_state", return_value={"blurmy": {"areas": {"panel": True}}}):
+            for payload in ({"panel": 1}, {"invalid": True}, {"panel": True, "popup": False}, {}):
+                with self.assertRaises(server.AppError):
+                    server.blurmy_configure(payload)
+            cmd.assert_not_called()
+            server.blurmy_configure({"panel": True})
+            self.assertEqual(cmd.call_args.args[0][-4:], ["set", server.BLUR_SCHEMA + ".panel", "blur", "true"])
+            with patch.object(server, "DRY_RUN", True):
+                self.assertTrue(server.dry_run_blocks(cmd.call_args.args[0]))
+
     def _bundle(self, root: Path) -> Path:
         bundle = root / "bundle"
         (bundle / server.BLURMY_UUID).mkdir(parents=True)

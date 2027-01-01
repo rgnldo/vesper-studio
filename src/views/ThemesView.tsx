@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { Button, Card, ConfirmAction, Field, Note, PageHeader, Pill, Select } from "../components/ui";
+import PackageCatalog from "./PackageCatalog";
+import { Button, Card, Check as Checkbox, ConfirmAction, Field, Note, PageHeader, Pill, Select, Switch } from "../components/ui";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -26,6 +27,46 @@ function draftFromState(state: AppState): ThemeDraft {
     color_scheme: current.color_scheme ?? "default",
     accent_color: current.accent_color ?? "slate",
   };
+}
+
+const galleryGrid = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,130px),1fr))] gap-2.5";
+
+function PreviewCard({ group, value, label, selected, disabled, onSelect, children }: {
+  group: string; value: string; label: string; selected: boolean; disabled: boolean;
+  onSelect: () => void; children: ReactNode;
+}) {
+  return (
+    <label className="w-full min-w-0 max-w-36 cursor-pointer" title={label}>
+      <input type="radio" name={group} value={value} className="peer sr-only" aria-label={label}
+        checked={selected} disabled={disabled} onChange={onSelect} />
+      <span className="block rounded-xl border-2 border-slate-700/60 bg-slate-900 p-1 transition hover:border-slate-500 peer-checked:border-indigo-400 peer-checked:bg-indigo-500/15 peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-disabled:opacity-60">
+        <span aria-hidden className="block aspect-[5/3] overflow-hidden rounded-lg">{children}</span>
+        <span className="flex min-h-7 items-center justify-between gap-1 px-1 text-xs font-medium">
+          <span className="truncate">{label}</span>
+          {selected && <Check aria-hidden className="size-4 shrink-0 rounded-full bg-indigo-500 p-0.5 text-white" />}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+function ThemeSample({ kind, name }: { kind: string; name: string }) {
+  const [missing, setMissing] = useState<string[]>([]);
+  const slots = ["left", "main", "right"].filter(slot => !missing.includes(slot));
+  const light = /light/i.test(name);
+  return (
+    <span className={`relative grid h-full place-items-center overflow-hidden ${light ? "bg-slate-200" : "bg-slate-800"}`}>
+      <span className="absolute inset-0 bg-linear-to-br from-indigo-400/30 via-transparent to-sky-400/15" />
+      <span className={`relative flex h-[62%] w-[86%] items-center justify-center gap-[6%] rounded-lg border shadow-lg ${light ? "border-white/80 bg-white/65" : "border-white/10 bg-slate-950/50"}`}>
+        {slots.length === 0 && <span className="text-xs text-slate-400">Sem prévia</span>}
+        {slots.map(slot => (
+          <img key={slot} alt="" className={`object-contain drop-shadow-md ${slot === "main" ? "w-[30%]" : "w-[22%]"}`}
+            onError={() => setMissing(prev => [...prev, slot])}
+            src={`/api/theme/sample?kind=${kind}&name=${encodeURIComponent(name)}&slot=${slot}`} />
+        ))}
+      </span>
+    </span>
+  );
 }
 
 export function ThemesView({
@@ -104,14 +145,6 @@ export function ThemesView({
     }
   };
 
-  const resetAll = () => {
-    return run(
-      "reset",
-      () => api("/api/theme/reset", { method: "POST", body: {} }),
-      "Temas restaurados.",
-      discard,
-    );
-  };
   const installFeed = (id: string) =>
     run(
       `feed:${id}`,
@@ -138,9 +171,14 @@ export function ThemesView({
       () => api("/api/blurmy/install", { method: "POST", body: { preset: true, enable: true } }),
       "Blur my Shell instalado.",
     );
+  const configureBlur = (key: string, value: boolean) =>
+    run(`blur:${key}`, () => api("/api/blurmy/settings", {
+      method: "POST", body: { [key]: value },
+    }), "Configuração do Blur my Shell salva.");
 
   const shellOptions: Json[] = options.shell ?? [];
   const gtkOptions: Json[] = options.gtk ?? [];
+  const gtkIncompatible: Json[] = options.gtk_incompatible ?? [];
   const iconOptions: Json[] = options.icons ?? [];
   const cursorOptions: Json[] = options.cursors ?? [];
   const colorSchemes: Json[] = options.color_schemes ?? [];
@@ -154,30 +192,23 @@ export function ThemesView({
   const generatedCount = authorial.filter((item) => item.installed).length;
 
   const blurActive = Boolean(blurmy.active);
-  const blurInstalled = Boolean(blurmy.installed);
-  const blurLabel = blurActive && blurInstalled
-    ? "Ativo (clone do usuário)"
-    : blurActive
-      ? "Ativo (extensão do sistema)"
-      : blurInstalled
-        ? "Instalado (aguardando login)"
-        : blurmy.enabled
-          ? "Ativado"
-          : "Não instalado";
-  const blurButton = blurActive && blurInstalled
-    ? "Reinstalar e aplicar preset"
-    : blurActive
-      ? "Instalar clone e aplicar preset"
-      : "Instalar, ativar e aplicar preset";
+  const blurInstalled = Boolean(blurmy.installed || blurmy.system_installed);
+  const blurLabel = blurActive ? "Ativo" : blurmy.enabled ? "Aguardando ativação"
+    : blurInstalled ? "Desativado" : "Não instalado";
+  const blurAreas = [
+    ["panel", "Painel superior"], ["overview", "Visão geral"],
+    ["dash-to-dock", "Dock"], ["popup", "Menus e notificações"],
+    ["appfolder", "Pastas de aplicativos"], ["lockscreen", "Tela de bloqueio"],
+  ].filter(([key]) => typeof blurmy.areas?.[key] === "boolean");
 
   const appearance = (
     <>
-      <PageHeader
-        title="Aparência"
-        description="Escolha o visual do GNOME e confirme em Aplicar alterações."
-      />
-
-      <Card title="Estilo">
+      <div className="flex items-center justify-between md:col-span-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-50">Aparência</h1>
+        <Pill>GNOME {shellVersion || "?"}</Pill>
+      </div>
+      <Card wide>
+        <div className="grid items-start gap-5 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_1.8fr]">
         <Field label="Modo de cor">
           <Select
             value={draft.color_scheme}
@@ -190,9 +221,13 @@ export function ThemesView({
             ))}
           </Select>
         </Field>
-      </Card>
-
-      <Card title="Cor de destaque" aside={<Pill>{accentColors.find((entry) => entry.value === draft.accent_color)?.label ?? draft.accent_color}</Pill>}>
+        <Field label="Aplicativos GTK">
+          <Select value={draft.gtk_theme} disabled={locked} onChange={event => setField("gtk_theme", event.target.value)}>
+            {gtkOptions.map(entry => <option key={entry.name} value={entry.name}>{entry.name}</option>)}
+          </Select>
+        </Field>
+        <div className="grid gap-2 sm:col-span-2 lg:col-span-1">
+        <span className="text-xs font-medium tracking-wide text-slate-400 uppercase">Cor de destaque · {accentColors.find(entry => entry.value === draft.accent_color)?.label}</span>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Cor de destaque">
           {accentColors.map((entry) => (
             <button
@@ -203,7 +238,7 @@ export function ThemesView({
               aria-pressed={draft.accent_color === entry.value}
               onClick={() => setField("accent_color", entry.value)}
               className={
-                "grid h-9 w-9 cursor-pointer place-items-center rounded-full border-2 transition " +
+                "grid size-8 cursor-pointer place-items-center rounded-full border-2 transition " +
                 (draft.accent_color === entry.value
                   ? "scale-110 border-white shadow-lg"
                   : "border-slate-700 hover:border-slate-400")
@@ -214,16 +249,24 @@ export function ThemesView({
             </button>
           ))}
         </div>
+        </div>
+        </div>
+        {layer.installed && <p className="mt-3 text-xs text-slate-400">GTK 4 em uso: {layer.theme}</p>}
+        {gtkIncompatible.length > 0 && (
+          <Note tone="warn">
+            {gtkIncompatible.length} tema(s) GTK 4 oculto(s) porque o CSS não é compatível com a
+            versão instalada do GTK.
+          </Note>
+        )}
       </Card>
 
       <Card
         wide
         title="Tema do Shell"
-        subtitle="Escolha uma miniatura e confirme em Aplicar alterações. As prévias são ilustrativas."
-        aside={<Pill>GNOME {shellVersion || "?"}</Pill>}
+        aside={<Pill>Em uso: {current.shell_theme?.replace(/^Vesper /, "") || "Adwaita"}</Pill>}
       >
         <div className="grid gap-3">
-          <div role="radiogroup" aria-label="Tema do Shell" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <div role="radiogroup" aria-label="Tema do Shell" className={galleryGrid}>
             {[{name:""},...shellOptions].map(({name},i)=>{
               const theme = authorial.find(x=>x.name===name);
               const [bg,accent,tint]=theme?.swatches ?? ["#242424","#3584e4","#545bcb"];
@@ -231,10 +274,8 @@ export function ThemesView({
               const selected=name===draft.shell_theme;
               const light=theme?.appearance==="light";
               const ink=light?"#292c40":"#fff";
-              return <label key={name} className="relative min-w-0 cursor-pointer">
-                <input type="radio" className="peer sr-only" name="shell" aria-label={label} checked={selected}
-                  disabled={!options.user_theme_available || locked} onChange={()=>setField("shell_theme",name)} />
-                <span className="block rounded-xl border-2 border-slate-700/60 bg-slate-950/50 p-1 transition hover:border-slate-500 peer-checked:border-indigo-400 peer-checked:bg-indigo-500/10 peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-disabled:opacity-60">
+              return <PreviewCard key={name} group="shell" value={name} label={label} selected={selected}
+                disabled={!options.user_theme_available || locked} onSelect={() => setField("shell_theme", name)}>
                   <svg aria-hidden="true" viewBox="0 0 210 126" className="w-full rounded-lg">
                     <defs>
                       <linearGradient id={`sky${i}`} x2="1" y2="1">
@@ -267,15 +308,9 @@ export function ThemesView({
                     <rect x="56" y="103" width="98" height="19" rx="8" fill={bg}/>
                     {["#5cafef","#ef9f76","#92d6aa",accent,"#e79dbb","#b4bbdf"].map((c,j)=><rect key={j} x={62+j*15} y="107" width="11" height="11" rx="3" fill={c}/>)}
                   </svg>
-                  <span className="flex min-h-9 items-center justify-between gap-1 px-1.5 text-xs font-medium">
-                    {label}
-                    {selected && <Check aria-hidden="true" className="size-4 shrink-0 rounded-full bg-indigo-500 p-0.5 text-white"/>}
-                  </span>
-                </span>
-              </label>;
+              </PreviewCard>;
             })}
           </div>
-          <Note>Em uso: {current.shell_theme || "Adwaita"}{draft.shell_theme !== current.shell_theme && ` · Seleção: ${draft.shell_theme || "Adwaita"}`}</Note>
           {!options.user_theme_available && (
             <Note tone="warn">
               A extensão User Themes não está instalada: o Shell permanece no padrão do sistema.
@@ -284,67 +319,33 @@ export function ThemesView({
         </div>
       </Card>
 
-      <Card title="Aplicativos GTK">
-        <Field
-          label="Tema GTK"
-          hint="Alguns aplicativos precisam ser reabertos para exibir as novas cores."
-        >
-          <Select
-            value={draft.gtk_theme}
-            onChange={(event) => setField("gtk_theme", event.target.value)}
-          >
-            {gtkOptions.map((entry) => (
-              <option key={entry.name} value={entry.name}>
-                {entry.name} ({entry.source})
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {layer.installed && (
-          <Note tone="ok">Camada GTK 4 ativa: {layer.theme}</Note>
-        )}
-      </Card>
-
-      <Card
-        title="Ícones e cursor"
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Conjunto de ícones">
-            <Select
-              value={draft.icon_theme}
-              onChange={(event) => setField("icon_theme", event.target.value)}
-            >
-              {iconOptions.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.name} ({entry.source})
-                </option>
+        {([
+          ["icons", "Tema de ícones", "icon_theme", iconOptions],
+          ["cursors", "Tema do cursor", "cursor_theme", cursorOptions],
+        ] as const).map(([kind, label, field, entries]) => (
+          <Card key={kind} wide title={label} aside={<Pill>Em uso: {current[field]}</Pill>}>
+            <div role="radiogroup" aria-label={label} className={galleryGrid}>
+              {entries.map(({ name }) => (
+                <PreviewCard key={name} group={field} value={name} label={name} selected={draft[field] === name}
+                  disabled={locked} onSelect={() => setField(field, name)}>
+                  <ThemeSample kind={kind} name={name} />
+                </PreviewCard>
               ))}
-            </Select>
-          </Field>
-          <Field label="Tema do cursor">
-            <Select
-              value={draft.cursor_theme}
-              onChange={(event) => setField("cursor_theme", event.target.value)}
-            >
-              {cursorOptions.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.name} ({entry.source})
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-      </Card>
+            </div>
+          </Card>
+        ))}
 
     </>
   );
 
   if (catalog) return (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-      <PageHeader title="Catálogo" description="Instale novos temas e ícones ou aplique uma paleta do Vesper diretamente." />
+      <PageHeader title="Catálogo" description="Instale conjuntos aqui e escolha o visual em Aparência." />
+      <PackageCatalog installed={theme.packages ?? []} locked={locked} pending={pending}
+        submit={(key, route, body) => run(key, () => api(route, { method: "POST", body }), "Catálogo atualizado.")} />
       <Card
         wide
-        title="Temas e ícones"
+        title="Seleção do Vesper"
         subtitle="Após instalar, selecione o item em Aparência."
         aside={<Pill>{compatibleCount} compatíveis</Pill>}
       >
@@ -534,25 +535,47 @@ export function ThemesView({
       <Card
         wide
         title="Blur my Shell"
-        subtitle="Adicione desfoque ao painel, à visão geral e aos menus. A extensão será carregada no próximo login."
+        subtitle="Escolha onde aplicar o desfoque. As alterações são salvas imediatamente."
         aside={<Pill tone={blurActive ? "ok" : "subtle"}>{blurLabel}</Pill>}
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <Note>
-            {blurInstalled
-              ? "Clone do usuário instalado — o Shell o carrega no próximo login."
-              : blurmy.enabled
-                ? "Usando a extensão do sistema; instale o clone para fixar o preset embutido."
-                : "Extensão desativada — use o botão para instalar e ativar."}
-          </Note>
-          <Button
-            variant="primary"
-            className="ml-auto"
-            disabled={locked}
-            onClick={() => void installBlur()}
-          >
-            {pending === "blurmy" ? "Aplicando…" : blurButton}
-          </Button>
+        <div className="grid gap-4">
+          {blurAreas.length > 0 && (
+            <fieldset disabled={locked} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {blurAreas.map(([key, label]) => (
+                <Checkbox key={key} label={label} checked={blurmy.areas[key]} disabled={locked}
+                  onChange={(value) => void configureBlur(key, value)} />
+              ))}
+            </fieldset>
+          )}
+          {blurmy.enabled && !blurActive && (
+            <Note tone="warn">O GNOME ainda não carregou a extensão. Se acabou de instalá-la, saia e entre na sessão.</Note>
+          )}
+          {blurInstalled && !blurmy.enabled && (
+            <Note>As áreas selecionadas serão usadas ao ativar a extensão.</Note>
+          )}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/45 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-100">Desfoque nas áreas do GNOME</p>
+              <Note>
+                {!blurInstalled
+                  ? "Instale a extensão e ative o desfoque nas áreas selecionadas."
+                  : blurmy.enabled
+                    ? "Desative para voltar ao visual sem desfoque."
+                    : "Ative para aplicar o desfoque nas áreas selecionadas."}
+              </Note>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {(pending === "blurmy" || pending === "blur:enabled") && (
+                <span className="text-xs text-slate-400">Aplicando…</span>
+              )}
+              <Switch
+                checked={Boolean(blurmy.enabled)}
+                disabled={locked}
+                label={blurInstalled ? "Ativar Blur my Shell" : "Instalar e ativar Blur my Shell"}
+                onChange={() => void (blurInstalled ? configureBlur("enabled", !blurmy.enabled) : installBlur())}
+              />
+            </div>
+          </div>
         </div>
       </Card>
 
@@ -562,32 +585,19 @@ export function ThemesView({
   return (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
       {appearance}
-      <div className="rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-lg backdrop-blur md:col-span-2">
-        <ConfirmAction
-          question="Restaurar temas, ícones, cursor e cores do Bluefin?"
-          detail={dirty ? "As edições pendentes serão descartadas." : undefined}
-          action="Restaurar"
-          disabled={locked}
-          onConfirm={() => void resetAll()}
-        >
-          {(request) => (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="flex items-center gap-2 text-sm text-slate-400">
-                <span className={"h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")} />
-                {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
-              </span>
-              <div className="ml-auto flex flex-wrap gap-2">
-                <Button onClick={(event) => request(event.currentTarget)} disabled={locked}>
-                  {pending === "reset" ? "Restaurando…" : "Restaurar padrão Bluefin"}
-                </Button>
-                <Button onClick={discard} disabled={!dirty || locked}>Descartar</Button>
-                <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
-                  {busy ? "Aplicando…" : "Aplicar alterações"}
-                </Button>
-              </div>
-            </div>
-          )}
-        </ConfirmAction>
+      <div className="sticky bottom-3 z-10 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-xl backdrop-blur md:col-span-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex items-center gap-2 text-sm text-slate-400">
+            <span className={"h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")} />
+            {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
+          </span>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button onClick={discard} disabled={!dirty || locked}>Descartar</Button>
+            <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
+              {busy ? "Aplicando…" : "Aplicar alterações"}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );

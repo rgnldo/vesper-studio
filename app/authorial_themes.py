@@ -594,6 +594,31 @@ def preview_for(theme_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def add_gtk3_layer(directory: Path, appearance: str) -> None:
+    """Use GTK's complete Adwaita widgets and decorations, including backdrop."""
+    layer = directory / "gtk-3.0"
+    if layer.exists() or layer.is_symlink():
+        return
+    layer.mkdir()
+    for filename, dark in (("gtk.css", appearance == "dark"), ("gtk-dark.css", True)):
+        variant = "gtk-dark.css" if dark else "gtk.css"
+        with (layer / filename).open("x", encoding="utf-8") as stream:
+            stream.write(f'@import url("resource:///org/gtk/libgtk/theme/Adwaita/{variant}");\n')
+
+
+def upgrade_gtk3_layer(directory: Path) -> None:
+    marker = directory / "vesper-theme.json"
+    if directory.is_symlink() or not marker.is_file() or marker.is_symlink():
+        return
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return
+    if (isinstance(data, dict) and data.get("generator") == "vesper-studio"
+            and data.get("name") == directory.name and data.get("appearance") in ("light", "dark")):
+        add_gtk3_layer(directory, data["appearance"])
+
+
 def generate_theme(theme_id: str, install_dir: Path | str | None = None) -> dict:
     """Gera o tema autoral em <install_dir>/<Nome> e devolve metadados."""
     files = _catalog_files()
@@ -634,6 +659,7 @@ def generate_theme(theme_id: str, install_dir: Path | str | None = None) -> dict
     try:
         (staging / "gnome-shell").mkdir()
         (staging / "gnome-shell" / "gnome-shell.css").write_text(shell_css, encoding="utf-8")
+        add_gtk3_layer(staging, definition.get("appearance", "dark"))
         (staging / "gtk-4.0").mkdir()
         (staging / "gtk-4.0" / "gtk.css").write_text(gtk_css, encoding="utf-8")
         (staging / "gtk-4.0" / "gtk-dark.css").write_text(gtk_css, encoding="utf-8")

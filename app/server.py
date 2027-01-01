@@ -21,6 +21,7 @@ import shlex
 import secrets
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -41,11 +42,12 @@ _APP_DIR = Path(__file__).resolve().parent
 if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
 import authorial_themes as authorial_manager  # noqa: E402
+import theme_packages as packages
 from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.12"
+VERSION = "0.2.16"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -237,7 +239,7 @@ def dry_run_blocks(args: list[str]) -> bool:
     if not DRY_RUN or len(args) < 2:
         return False
     if args[0] == "gsettings":
-        return args[1] in {"set", "reset"}
+        return args[3 if args[1] == "--schemadir" and len(args) > 3 else 1] in {"set", "reset"}
     if args[0] == "dconf":
         return args[1] in {"write", "reset", "load", "update", "compile"}
     if args[0] == "gnome-extensions":
@@ -513,9 +515,163 @@ def shell_theme_compatibility(theme_dir: Path) -> dict:
     }
 
 
+GTK_CSS_CHECK_JS = r"""
+imports.gi.versions.Gtk = '4.0';
+const {Gtk} = imports.gi;
+const result = [];
+for (const path of ARGV) {
+  const provider = new Gtk.CssProvider();
+  let count = 0;
+  let first = null;
+  provider.connect('parsing-error', (p, section, error) => {
+    count++;
+    if (!first)
+      first = [section.get_start_location().lines + 1, error.message];
+  });
+  let fatal = null;
+  try { provider.load_from_path(path); } catch (e) { fatal = String(e); }
+  result.push({path, count, first, fatal});
+}
+print(JSON.stringify({
+  version: `${Gtk.get_major_version()}.${Gtk.get_minor_version()}.${Gtk.get_micro_version()}`,
+  result,
+}));
+"""
+
+
+def _gtk_css_fingerprint(theme_dir: Path) -> tuple:
+    try:
+        paths = sorted((theme_dir / "gtk-4.0").rglob("*.css"))
+    except OSError:
+        return ()
+    entries = []
+    for path in paths[:2000]:
+        try:
+            if path.is_file():
+                info = path.stat()
+                entries.append((str(path.relative_to(theme_dir)), info.st_mtime_ns, info.st_size))
+        except OSError:
+            continue
+    return tuple(entries)
+
+
+@functools.lru_cache(maxsize=128)
+def _gtk_css_parse_theme(theme_dir_text: str, stamp: tuple, with_layer: bool) -> tuple[str, tuple, str]:
+    """Analisa o CSS com o parser do GTK 4 instalado, sem aplicar o tema."""
+    theme_dir = Path(theme_dir_text)
+    gtk_dir = theme_dir / "gtk-4.0"
+    gjs = shutil.which("gjs")
+    if not gjs:
+        return "", (), "gjs não está disponível para validar o CSS GTK 4."
+    temp = tempfile.TemporaryDirectory(prefix="vesper-gtk-css-")
+    try:
+        checks: list[tuple[str, str]] = []
+        layer = Path(temp.name)
+        if with_layer:
+            # Reproduz os links criados em ~/.config/gtk-4.0. Um @import que
+            # só funciona na pasta original quebraria os aplicativos depois.
+            for name in ("gtk.css", "gtk-dark.css", "assets"):
+                source_name = (
+                    "libadwaita.css"
+                    if name in {"gtk.css", "gtk-dark.css"} and (gtk_dir / "libadwaita.css").is_file()
+                    else name
+                )
+                source = gtk_dir / source_name
+                if source.exists() or source.is_symlink():
+                    (layer / name).symlink_to(source)
+            base = layer
+        else:
+            base = gtk_dir
+        for name in ("gtk.css", "gtk-dark.css"):
+            path = base / name
+            if path.exists() or path.is_symlink():
+                checks.append((name, str(path)))
+        if not checks:
+            return "", (), "O tema não tem a folha de estilo gtk-4.0/gtk.css."
+        try:
+            res = subprocess.run(
+                [gjs, "-c", GTK_CSS_CHECK_JS, *[path for _, path in checks]],
+                capture_output=True, text=True, timeout=20, env=external_env(),
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return "", (), f"não foi possível executar o validador do GTK ({exc})."
+        lines = [line for line in (res.stdout or "").splitlines() if line.strip()]
+        if res.returncode != 0 or not lines:
+            return "", (), "o validador do GTK não respondeu corretamente."
+        try:
+            data = json.loads(lines[-1])
+            rows = data["result"]
+            assert len(rows) == len(checks)
+        except (ValueError, KeyError, TypeError, AssertionError):
+            return "", (), "resposta inválida do validador do GTK."
+        issues = []
+        for (label, _), row in zip(checks, rows):
+            if row.get("fatal"):
+                issues.append((label, 1, 0, str(row["fatal"])[:200]))
+            elif int(row.get("count") or 0):
+                first = row.get("first") or [0, "erro de sintaxe"]
+                issues.append((label, int(row["count"]), int(first[0]), str(first[1])[:200]))
+        return str(data.get("version") or ""), tuple(issues), ""
+    finally:
+        temp.cleanup()
+
+
+def gtk_css_compatibility(theme_dir: Path) -> dict:
+    """Classifica o tema GTK 4 pelo parser da versão do GTK instalada.
+
+    Erros de sintaxe, cores inválidas ou imports que não funcionam na camada
+    de ~/.config/gtk-4.0 indicam um tema incompatível; ele não deve ser
+    oferecido em Aparência nem aplicado. Sem validador disponível, recusa.
+    """
+    gtk_dir = theme_dir / "gtk-4.0"
+    if not (gtk_dir / "gtk.css").is_file():
+        return {
+            "compatible": False,
+            "css_errors": None,
+            "reason": "O tema não tem a camada GTK 4 (gtk-4.0/gtk.css).",
+        }
+    try:
+        key = str(theme_dir.resolve())
+        # Temas com instalador próprio (curados) usam o script; os demais são
+        # aplicados por links em ~/.config/gtk-4.0 e são testados como tal.
+        with_layer = not libadwaita_layer_available(theme_dir)
+        version, issues, error = _gtk_css_parse_theme(
+            key, _gtk_css_fingerprint(theme_dir), with_layer
+        )
+    except OSError as exc:
+        return {
+            "compatible": False,
+            "css_errors": None,
+            "reason": f"Não foi possível ler o CSS GTK 4: {exc}",
+        }
+    if error:
+        return {
+            "compatible": False,
+            "css_errors": None,
+            "reason": f"CSS GTK 4 não validado: {error}",
+        }
+    if issues:
+        total = sum(item[1] for item in issues)
+        label, _count, line, message = issues[0]
+        where = f"{label}, linha {line}" if line else label
+        return {
+            "compatible": False,
+            "css_errors": total,
+            "reason": (
+                f"Incompatível com GTK {version or '4'}: {total} erro(s) de CSS em "
+                f"{where} — {message}"
+            ),
+        }
+    return {
+        "compatible": True,
+        "css_errors": 0,
+        "reason": f"CSS GTK 4 validado com o GTK {version or 'instalado'}.",
+    }
+
+
 def theme_search_dirs() -> list[tuple[Path, str]]:
     dirs: list[tuple[Path, str]] = []
-    for base, source in [(HOME / ".themes", "Usuário"), (HOME / ".local/share/themes", "Usuário")]:
+    for base, source in [(HOME / ".themes", "Usuário"), (authorial_manager.INSTALL_DIR, "Usuário")]:
         if base.is_dir():
             dirs.append((base, source))
     for base in ["/usr/local/share/themes", "/usr/share/themes"]:
@@ -527,7 +683,8 @@ def theme_search_dirs() -> list[tuple[Path, str]]:
 
 def icon_search_dirs() -> list[tuple[Path, str]]:
     dirs: list[tuple[Path, str]] = []
-    for base, source in [(HOME / ".icons", "Usuário"), (HOME / ".local/share/icons", "Usuário")]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+    for base, source in [(HOME / ".icons", "Usuário"), (data_home / "icons", "Usuário")]:
         if base.is_dir():
             dirs.append((base, source))
     for base in ["/usr/local/share/icons", "/usr/share/icons"]:
@@ -535,6 +692,67 @@ def icon_search_dirs() -> list[tuple[Path, str]]:
         if path.is_dir():
             dirs.append((path, "Sistema"))
     return dirs
+
+
+def cursor_png(data: bytes) -> bytes:
+    """Decode the first Xcursor frame nearest 48 px (premultiplied ARGB)."""
+    from PIL import Image
+    magic, offset, _, count = struct.unpack_from("<4sIII", data)
+    if magic != b"Xcur" or count > 4096:
+        raise ValueError("Xcursor inválido")
+    frames = [struct.unpack_from("<III", data, offset + i * 12) for i in range(count)]
+    _, _, start = min((f for f in frames if f[0] == 0xfffd0002),
+                      key=lambda f: abs(f[1] - 48))
+    header, _, _, _, width, height = struct.unpack_from("<6I", data, start)
+    if not (1 <= width <= 512 and 1 <= height <= 512 and header >= 36):
+        raise ValueError("Dimensões inválidas")
+    image = Image.frombytes("RGBA", (width, height), data[start + header:], "raw", "BGRa")
+    output = io.BytesIO()
+    image.save(output, "PNG")
+    return output.getvalue()
+
+
+def theme_sample(kind: str, name: str, slot: str = "main") -> tuple[bytes, str] | None:
+    if kind not in ("icons", "cursors") or not name or name.startswith(".") or "/" in name or "\0" in name:
+        return None
+    if slot not in ("main", "left", "right"):
+        return None
+    if kind == "cursors":
+        files = {
+            "main": ["cursors/left_ptr", "cursors/default", "cursors/arrow"],
+            "left": ["cursors/hand2", "cursors/pointer"],
+            "right": ["cursors/xterm", "cursors/text"],
+        }[slot]
+    else:
+        files = []
+        candidates = {
+            "main": (("places", "folder"), ("apps", "system-file-manager"), ("panel", "phone-battery-full")),
+            "left": (("places", "user-home"), ("places", "folder-music"), ("panel", "network-wireless-signal-excellent")),
+            "right": (("places", "folder-pictures"), ("places", "user-trash"), ("panel", "audio-volume-high")),
+        }
+        for context, icon in candidates[slot]:
+            for size in ("scalable", "48x48", "64x64", "48", "32x32", "24x24", "16x16"):
+                for folder in (f"{size}/{context}", f"{context}/{size}"):
+                    files.extend(f"{folder}/{icon}.{ext}" for ext in ("svg", "png"))
+    for base, _ in icon_search_dirs():
+        root = base / name
+        if not root.is_dir():
+            continue
+        for relative in files:
+            try:
+                path = (root / relative).resolve()
+                if not path.is_relative_to(base.resolve()) or not path.is_file():
+                    continue
+                if path.stat().st_size > 4_194_304:
+                    continue
+                data = path.read_bytes()
+                if kind == "cursors":
+                    return cursor_png(data), "image/png"
+                if path.suffix in (".png", ".svg"):
+                    return data, "image/png" if path.suffix == ".png" else "image/svg+xml"
+            except (OSError, ValueError, struct.error, RuntimeError):
+                continue
+    return None
 
 
 def libadwaita_layer_available(theme_dir: Path) -> bool:
@@ -748,6 +966,14 @@ def sync_libadwaita_layer(target_theme: Path | None) -> dict:
     same = bool(current and target_theme and current.resolve() == target_theme.resolve())
     if same:
         return info
+    if target_theme:
+        compat = gtk_css_compatibility(target_theme)
+        if not compat["compatible"]:
+            raise AppError(
+                f"A camada GTK 4 de {target_theme.name} não foi ativada: {compat['reason']} "
+                "O tema atual foi preservado.",
+                409,
+            )
     info["changed"] = True
     if DRY_RUN:
         info["removed"] = current.name if current else ""
@@ -772,6 +998,7 @@ def scan_themes() -> dict:
         {"name": "Adwaita", "source": "Integrado", "path": ""},
         {"name": "Adwaita-dark", "source": "Integrado", "path": ""},
     ]
+    gtk_incompatible: list[dict] = []
     shell: list[dict] = []
     shell_incompatible: list[dict] = []
     for base, source in theme_search_dirs():
@@ -786,7 +1013,12 @@ def scan_themes() -> dict:
             # de fora da lista: o GNOME atual usa GTK 4/libadwaita e o Shell,
             # que não são afetados por eles. Só temas com camada GTK 4 entram.
             if (child / "gtk-4.0").is_dir():
-                gtk.append({"name": child.name, "source": source, "path": str(child)})
+                compat = gtk_css_compatibility(child)
+                entry = {"name": child.name, "source": source, "path": str(child), **compat}
+                if compat["compatible"]:
+                    gtk.append(entry)
+                else:
+                    gtk_incompatible.append(entry)
             if (child / "gnome-shell" / "gnome-shell.css").is_file():
                 compat = shell_theme_compatibility(child)
                 entry = {
@@ -816,6 +1048,7 @@ def scan_themes() -> dict:
                 cursors.append({"name": child.name, "source": source, "path": str(child)})
 
     gtk = dedupe_entries(gtk)
+    gtk_incompatible = dedupe_entries(gtk_incompatible)
     shell = dedupe_entries(shell)
     shell_incompatible = dedupe_entries(shell_incompatible)
     gtk_names = {entry["name"] for entry in gtk}
@@ -829,6 +1062,7 @@ def scan_themes() -> dict:
 
     return {
         "gtk": gtk,
+        "gtk_incompatible": gtk_incompatible,
         "shell": shell,
         "shell_incompatible": shell_incompatible,
         "shell_version": shell_version_info()["display"],
@@ -1335,9 +1569,112 @@ def wallpaper_state() -> dict:
 # ---------------------------------------------------------------------------
 
 
+def installed_packages():
+    current = current_theme()
+    layer = active_layer_theme()
+    result = []
+    for group, roots, keys in (
+        ("themes", theme_search_dirs(), ("gtk_theme", "shell_theme")),
+        ("icons", icon_search_dirs(), ("icon_theme", "cursor_theme")),
+    ):
+        for base, source in roots:
+            try:
+                folders = list(base.iterdir())
+            except OSError:
+                continue
+            for folder in folders:
+                if not folder.is_dir() or folder.name.startswith(".") or folder.name.casefold() in packages.RESERVED:
+                    continue
+                labels = []
+                if group == "themes":
+                    if (folder / "gnome-shell/gnome-shell.css").is_file():
+                        labels.append("Shell")
+                    if any((folder / version / "gtk.css").is_file() for version in ("gtk-4.0", "gtk-3.0")):
+                        labels.append("GTK")
+                else:
+                    if (folder / "cursors").is_dir():
+                        labels.append("Cursores")
+                    if (folder / "index.theme").is_file() and not labels:
+                        labels.append("Ícones")
+                if not labels:
+                    continue
+                reason = ""
+                if source != "Usuário":
+                    reason = "Sistema"
+                elif base.is_symlink() or folder.is_symlink() or not packages.valid_name(folder.name):
+                    reason = "Protegido"
+                elif folder.name in [current.get(key) for key in keys] or (layer and folder.resolve() == layer.resolve()):
+                    reason = "Em uso"
+                result.append(dict(path=str(folder), name=folder.name, kind=" + ".join(labels), reason=reason))
+    return sorted(result, key=lambda item: (item["reason"] == "Sistema", item["name"].casefold()))
+
+
+def remove_package(path):
+    item = next((row for row in installed_packages() if row["path"] == path), None)
+    if not item or item["reason"] or DRY_RUN:
+        raise AppError("Só é possível remover conjuntos do usuário que não estejam em uso.", 409)
+    run_cmd(["gio", "trash", "--", path])
+    return {"message": f"{item['name']} enviado à lixeira.", "state": build_state()}
+
+
+def install_package(filename, receive):
+    if DRY_RUN or not isinstance(filename, str) or not packages.SUFFIX.search(filename):
+        raise AppError("Selecione um pacote ZIP ou TAR válido.")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "package"
+        root = Path(tmp) / "contents"
+        root.mkdir()
+        try:
+            receive(archive)
+            found = packages.discover(root, filename, packages.unpack(archive, root))
+        except ValueError as exc:
+            raise AppError(str(exc)) from exc
+        except (OSError, RuntimeError, EOFError, tarfile.TarError, zipfile.BadZipFile) as exc:
+            raise AppError("Falha ao obter ou extrair o pacote. Verifique a conexão e o formato.") from exc
+        with MUTATION_LOCK:
+            targets = {}
+            for folder, name, group in found:
+                themes = group == "themes"
+                base = authorial_manager.INSTALL_DIR if themes else Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "icons"
+                target = base / name
+                roots = theme_search_dirs() if themes else icon_search_dirs()
+                if base.is_symlink() or target in targets or any(os.path.lexists(parent / name) for parent, _ in roots):
+                    raise AppError(f"Destino protegido ou já instalado: {name}. Nada foi substituído.", 409)
+                if themes and (folder / "gnome-shell/gnome-shell.css").is_file():
+                    shell_compat = shell_theme_compatibility(folder)
+                    if not shell_compat["compatible"]:
+                        reason = shell_compat.get("reason") or "incompatível com o GNOME Shell atual."
+                        raise AppError(f"{name}: {reason} Nada foi instalado.", 409)
+                if themes and (folder / "gtk-4.0").is_dir():
+                    gtk_compat = gtk_css_compatibility(folder)
+                    if not gtk_compat["compatible"]:
+                        raise AppError(
+                            f"{name}: {gtk_compat['reason']} O tema não foi instalado.",
+                            409,
+                        )
+                targets[target] = folder
+            created = []
+            try:
+                for target, folder in targets.items():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.mkdir()
+                    created.append(target)
+                    shutil.copytree(folder, target, symlinks=True, dirs_exist_ok=True)
+            except OSError as exc:
+                for target in created:
+                    shutil.rmtree(target, ignore_errors=True)
+                raise AppError("Não foi possível copiar o pacote.") from exc
+            names = ", ".join(target.name for target in created)
+            return {"message": f"Instalado: {names}. Selecione em Aparência.", "state": build_state()}
+
+
 def theme_feed_state() -> list[dict]:
     options = scan_themes()
-    installed_themes = {str(entry["name"]).casefold() for entry in options.get("gtk", [])}
+    installed_themes = {
+        str(entry["name"]).casefold()
+        for key in ("gtk", "gtk_incompatible")
+        for entry in options.get(key, [])
+    }
     installed_icons = {str(entry["name"]).casefold() for entry in options.get("icons", [])}
     major = shell_version_info().get("major")
     result = []
@@ -1456,11 +1793,20 @@ def theme_feed_install(payload: dict) -> dict:
 
         # -- verificação de compatibilidade pós-extração ---------------------
         # A parte do GNOME Shell só entra se for compatível com a versão atual
-        # (declaração ou cobertura do CSS). Partes GTK/ícones sempre instalam;
-        # um pacote que fique vazio depois da filtragem é recusado.
+        # (declaração ou cobertura do CSS). A camada GTK 4 precisa passar pelo
+        # parser do GTK instalado: CSS quebrado pode inutilizar os aplicativos
+        # e por isso cancela a instalação em vez de ser copiado. Ícones seguem
+        # sem restrição de CSS. Um pacote que fique vazio é recusado.
         dropped_shell: list[str] = []
         skipped_dirs: list[Path] = []
         for theme_dir in found:
+            if (theme_dir / "gtk-4.0").is_dir():
+                gtk_compat = gtk_css_compatibility(theme_dir)
+                if not gtk_compat["compatible"]:
+                    raise AppError(
+                        f"“{item['name']}” não foi instalado: {gtk_compat['reason']}",
+                        409,
+                    )
             shell_css = theme_dir / "gnome-shell" / "gnome-shell.css"
             if not shell_css.is_file() or not major:
                 continue
@@ -1708,24 +2054,81 @@ def blurmy_ensure_installed() -> None:
         blurmy_install_extension(seed_preset=True)
 
 
+BLUR_AREAS = ("panel", "overview", "dash-to-dock", "popup", "appfolder", "lockscreen")
+BLUR_SCHEMA = "org.gnome.shell.extensions.blur-my-shell"
+
+
+def blurmy_command() -> list[str]:
+    for root in (BLURMY_DIR, BLURMY_SYSTEM_DIR):
+        if (root / "schemas/gschemas.compiled").is_file():
+            return ["gsettings", "--schemadir", str(root / "schemas")]
+    return ["gsettings"]
+
+
+def blurmy_areas() -> dict:
+    areas = {}
+    for area in BLUR_AREAS:
+        result = run_cmd([*blurmy_command(), "get", f"{BLUR_SCHEMA}.{area}", "blur"], check=False)
+        if result.returncode == 0 and result.stdout.strip() in ("true", "false"):
+            areas[area] = result.stdout.strip() == "true"
+    return areas
+
+
+def blurmy_configure(payload: dict) -> dict:
+    if (not isinstance(payload, dict) or len(payload) != 1
+            or not isinstance(next(iter(payload.values())), bool)):
+        raise AppError("Informe uma opção de desfoque válida.")
+    key, value = next(iter(payload.items()))
+    if key == "enabled":
+        run_cmd(["gnome-extensions", "enable" if value else "disable", BLURMY_UUID])
+        # The command returns before Shell finishes loading the extension.
+        if not DRY_RUN:
+            for _ in range(8):
+                active = run_cmd(["gnome-extensions", "list", "--active"], check=False, timeout=3)
+                if active.returncode or (BLURMY_UUID in active.stdout.splitlines()) == value:
+                    break
+                time.sleep(0.15)
+    elif key in BLUR_AREAS:
+        run_cmd([*blurmy_command(), "set", f"{BLUR_SCHEMA}.{key}", "blur", str(value).lower()])
+    else:
+        raise AppError("Área de desfoque inválida.")
+    state = build_state()
+    blur = state["blurmy"]
+    actual = blur["enabled"] if key == "enabled" else blur["areas"].get(key)
+    if actual != value:
+        raise AppError("O GNOME não confirmou a alteração do Blur my Shell.", 409)
+    message = "Configuração de desfoque salva."
+    if key == "enabled":
+        message = "Blur my Shell desativado." if not value else (
+            "Blur my Shell ativado." if blur["active"] else
+            "Blur my Shell habilitado, mas ainda não está ativo na sessão.")
+    return {"message": message, "state": state}
+
+
 def blurmy_state() -> dict:
     bundled = blurmy_bundled()
     installed = blurmy_user_installed()
     system = blurmy_system_installed()
-    enabled = False
+    enabled = active = False
+    areas = {}
     if installed or system:
         try:
             enabled = BLURMY_UUID in shell_enabled_extensions()
+            if enabled:
+                active = BLURMY_UUID in run_cmd(["gnome-extensions", "list", "--active"],
+                                               check=False).stdout.splitlines()
+            areas = blurmy_areas()
         except AppError:
-            enabled = False
+            pass
     return {
         "uuid": BLURMY_UUID,
         "bundled": bundled,
         "installed": installed,
         "system_installed": system,
         "enabled": enabled,
-        "active": enabled and (installed or system),
-        "needs_relogin": installed,
+        "active": active,
+        "areas": areas,
+        "needs_relogin": installed and enabled and not active,
         "preset_available": BLURMY_PRESET.is_file(),
         "settings_present": blurmy_settings_present(),
     }
@@ -2203,6 +2606,7 @@ def build_state() -> dict:
         },
         "theme": {
             "current": current_theme(),
+            "packages": installed_packages(),
             "feed": theme_feed_state(),
             "options": scan_themes(),
             "authorial": authorial_manager.catalog_state(),
@@ -2540,6 +2944,17 @@ def apply_theme(payload: dict) -> dict:
             updates[field] = value
             continue
         if value not in allowed:
+            if field == "gtk_theme" and any(
+                entry["name"] == value for entry in options.get("gtk_incompatible", [])
+            ):
+                entry = next(
+                    entry for entry in options["gtk_incompatible"] if entry["name"] == value
+                )
+                raise AppError(
+                    f"O tema GTK “{value}” não foi aplicado: {entry['reason']} "
+                    "Escolha Adwaita ou um tema compatível.",
+                    409,
+                )
             if field == "shell_theme" and any(
                 entry["name"] == value for entry in options["shell_incompatible"]
             ):
@@ -2586,6 +3001,8 @@ def apply_theme(payload: dict) -> dict:
         target_layer = None
         if gtk_entry and gtk_entry.get("libadwaita_layer") and gtk_entry.get("path"):
             candidate = Path(gtk_entry["path"])
+            if not DRY_RUN and candidate.parent == authorial_manager.INSTALL_DIR:
+                authorial_manager.upgrade_gtk3_layer(candidate)
             if gtk4_layer_available(candidate):
                 target_layer = candidate
         layer_info = sync_libadwaita_layer(target_layer)
@@ -2729,6 +3146,13 @@ def configure_login(key, value):
     write(root / "login.json", json.dumps(config, ensure_ascii=False))
 
 
+def show_static_background() -> None:
+    # The renderer overlays GNOME's background. Keep its video and preferences
+    # for the next activation; only remove the overlay after a successful write.
+    if HANABI_UUID in shell_enabled_extensions():
+        run_cmd(["gnome-extensions", "disable", HANABI_UUID])
+
+
 def save_rotation(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
@@ -2785,6 +3209,7 @@ def save_rotation(payload: dict) -> dict:
             set_background_uris(Path(files[0]).as_uri())
         set_background_uris(ROTATION_XML.resolve().as_uri(), options)
     configure_login("images", files if login else None)
+    show_static_background()
     return {
         "ok": True,
         "message": ("A imagem mudará a cada login." if login else
@@ -2802,6 +3227,7 @@ def apply_single_wallpaper(payload: dict) -> dict:
     options = validate_picture_options(payload.get("options"))
     set_background_uris(resolved.as_uri(), options)
     configure_login("images", None)
+    show_static_background()
     return {
         "ok": True,
         "message": f"Papel de parede fixo aplicado: {resolved.name}",
@@ -2890,6 +3316,7 @@ def restore_bluefin_wallpaper(payload: dict) -> dict:
             "O papel padrão do Bluefin não existe neste sistema; "
             "o papel de parede padrão do GNOME foi restaurado."
         )
+    show_static_background()
     return {"ok": True, "message": message, "state": build_state()}
 
 
@@ -2958,6 +3385,8 @@ def livecore_install_extension() -> bool:
 
 # Apenas versões distribuídas sem alterações locais, com o mesmo schema.
 LIVECORE_PREVIOUS = {
+    "4e7830901ab2e548c01c1d1a2db33f56672bb5c7269282b5d57f3ae219979f61",
+    "1473cb2acd667ceea131afe18d11bc3a31536881b9a1514ced558d0b23117937",
     "2a5e646972f9a9996ecd12a70cadbe4b1952dac5a0cdeeb3e4082886145757a9",
     "5d45d5947789e66f96a330d4d0672715067ab1e913be5cd868210c69437bbfdc",
     "5326727fb8d427141fb06245d1eac369ac6090138051a6d5a9a258027d08314e",
@@ -3030,6 +3459,54 @@ def hanabi_loaded_by_shell(force: bool = False) -> bool:
     _LOADED_CACHE["at"] = now
     _LOADED_CACHE["value"] = value
     return value
+
+
+def _gnome_shell_start_time() -> float | None:
+    """Início do processo gnome-shell em execução, em epoch (somente leitura)."""
+    try:
+        btime = None
+        with open("/proc/stat", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("btime "):
+                    btime = int(line.split()[1])
+                    break
+        if btime is None:
+            return None
+        ticks = os.sysconf("SC_CLK_TCK")
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if (entry / "comm").read_text(encoding="utf-8").strip() != "gnome-shell":
+                    continue
+                stat = (entry / "stat").read_text(encoding="utf-8")
+                start_ticks = int(stat.rsplit(")", 1)[1].split()[19])
+                return btime + start_ticks / ticks
+            except (OSError, ValueError, IndexError):
+                continue
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def livecore_script_stale() -> bool:
+    """O JS da extensão foi atualizado depois que esta sessão do GNOME iniciou?
+
+    O Shell importa `extension.js` uma vez por sessão; substituir o arquivo em
+    disco não troca o módulo em memória. Sem detectar isso, o Vesper mostrava
+    "extensão ativa" enquanto a integração antiga (inclusive com o Blur my
+    Shell) continuava rodando até o próximo logout/login.
+    """
+    started = _gnome_shell_start_time()
+    if started is None:
+        return False
+    for relative in ("extension.js", "renderer/renderer.js"):
+        try:
+            if (HANABI_DIR / relative).stat().st_mtime > started + 1.0:
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def hanabi_schema_available() -> bool:
@@ -3263,6 +3740,7 @@ def hanabi_renderer_call(method: str) -> bool:
 def live_wallpaper_state() -> dict:
     installed = hanabi_installed()
     loaded = hanabi_loaded_by_shell()
+    script_stale = installed and loaded and livecore_script_stale()
     available = installed and hanabi_schema_available()
     enabled = installed and loaded and HANABI_UUID in shell_enabled_extensions()
     raw_video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
@@ -3278,7 +3756,8 @@ def live_wallpaper_state() -> dict:
             "uuid": HANABI_UUID,
             "installed": installed,
             "loaded": loaded,
-            "needs_relogin": installed and not loaded,
+            "needs_relogin": installed and (not loaded or script_stale),
+            "script_stale": script_stale,
             "schema_available": available,
             "enabled": enabled,
             "renderer": HANABI_RENDERER_APP_ID,
@@ -3371,6 +3850,7 @@ def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
     """Retorna uma leitura leve para detectar processos presos ou reinícios em ciclo."""
     installed = hanabi_installed()
     loaded = hanabi_loaded_by_shell()
+    script_stale = installed and loaded and livecore_script_stale()
     available = installed and hanabi_schema_available()
     enabled = installed and loaded and HANABI_UUID in (
         enabled_extensions if enabled_extensions is not None else shell_enabled_extensions()
@@ -3388,6 +3868,8 @@ def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
         status = "schema_unavailable"
     elif not loaded:
         status = "needs_relogin"
+    elif script_stale:
+        status = "needs_relogin"
     elif not active:
         status = "inactive"
     elif len(pids) != 1:
@@ -3398,8 +3880,9 @@ def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
         "status": status,
         "installed": installed,
         "loaded": loaded,
+        "script_stale": script_stale,
         "schema_available": available,
-        "needs_relogin": installed and not loaded,
+        "needs_relogin": installed and (not loaded or script_stale),
         "active": active,
         "playing": hanabi_renderer_playing() if active else None,
         "renderer_processes": len(pids),
@@ -3603,6 +4086,13 @@ def apply_live_wallpaper(payload: dict) -> dict:
             "sessão e entrar de novo. Faça logout/login e volte aqui para usar o vídeo.",
             409,
         )
+    if action in {"apply", "repair", "pause", "resume"} and livecore_script_stale():
+        raise AppError(
+            "O Live Core foi atualizado, mas esta sessão do GNOME ainda está usando a "
+            "versão anterior. Saia da sessão e entre novamente para aplicar a "
+            "integração com o Blur my Shell.",
+            409,
+        )
 
     if action == "repair":
         if HANABI_UUID not in shell_enabled_extensions():
@@ -3647,8 +4137,7 @@ def apply_live_wallpaper(payload: dict) -> dict:
             "o vídeo ou Desativar para voltar ao papel de parede comum."
         )
     elif action == "stop":
-        if HANABI_UUID in shell_enabled_extensions():
-            run_cmd(["gnome-extensions", "disable", HANABI_UUID])
+        show_static_background()
         message = (
             "Papel de parede vivo desativado. O papel de parede comum voltou a aparecer."
         )
@@ -4055,6 +4544,15 @@ class StudioHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
         try:
+            if route == "/api/catalog":
+                query = parse_qs(parsed.query)
+                try:
+                    result = packages.catalog(query.get("kind", ["icons"])[0], int(query.get("page", ["0"])[0]),
+                                              query.get("search", [""])[0].strip())
+                except (ValueError, OSError, TypeError, KeyError) as exc:
+                    raise AppError("Consulta ao GNOME-Look indisponível. Tente novamente.", 502) from exc
+                self._send_json({"ok": True, **result})
+                return
             if route in {"/", "/index.html"}:
                 index_path = STATIC_DIR / "index.html"
                 try:
@@ -4076,6 +4574,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return
             if route == "/api/state":
                 self._send_json({"ok": True, "state": build_state()})
+                return
+            if route == "/api/theme/sample":
+                query = parse_qs(parsed.query)
+                sample = theme_sample(query.get("kind", [""])[0], query.get("name", [""])[0],
+                                      query.get("slot", ["main"])[0])
+                if sample:
+                    self._send_bytes(sample[0], 200, sample[1], "private, max-age=300",
+                                     {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+                else:
+                    self._send_bytes(b"", 204)
                 return
             if route == "/api/authorial-themes/preview":
                 theme_id = (parse_qs(parsed.query).get("id") or [""])[0]
@@ -4175,9 +4683,32 @@ class StudioHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         route = parsed.path
         try:
+            if route == "/api/catalog/import":
+                size = self.headers.get("Content-Length", "")
+                if not size.isdecimal() or not 0 < int(size) <= packages.MAX_UPLOAD:
+                    raise AppError("Selecione um pacote de até 128 MB.", 413)
+                def receive(path):
+                    remaining = int(size)
+                    with path.open("xb") as out:
+                        while remaining:
+                            chunk = self.rfile.read(min(remaining, 1024 * 1024))
+                            if not chunk:
+                                raise AppError("Envio interrompido.")
+                            out.write(chunk)
+                            remaining -= len(chunk)
+                result = install_package(parse_qs(parsed.query).get("name", [""])[0], receive)
+                self._send_json({"ok": True, **result})
+                return
             payload = self._read_json()
+            if route == "/api/catalog/install":
+                name = payload.get("filename")
+                result = install_package(name, lambda path: packages.download(payload.get("id"), name, path))
+                self._send_json({"ok": True, **result})
+                return
             with MUTATION_LOCK:
-                if route == "/api/theme":
+                if route == "/api/catalog/remove":
+                    result = remove_package(payload.get("path"))
+                elif route == "/api/theme":
                     result = apply_theme(payload)
                 elif route == "/api/theme/reset":
                     result = reset_theme()
@@ -4214,6 +4745,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = authorial_apply(payload)
                 elif route == "/api/blurmy/install":
                     result = blurmy_install_action(payload)
+                elif route == "/api/blurmy/settings":
+                    result = blurmy_configure(payload)
                 elif route == "/api/desktop-tweaks":
                     result = apply_desktop_tweaks(payload)
                 elif route == "/api/startup-apps/add":
@@ -4247,6 +4780,14 @@ def main() -> int:
         print(f"Diretório estático ausente: {STATIC_DIR}", file=sys.stderr)
         return 2
 
+    if not DRY_RUN:
+        active = active_layer_theme()
+        if active and active.parent == authorial_manager.INSTALL_DIR:
+            try:
+                authorial_manager.upgrade_gtk3_layer(active)
+            except OSError as exc:
+                print(f"GTK 3: atualização adiada: {exc}", file=sys.stderr)
+
     # Garante que a extensão Live Core embutida esteja instalada no usuário.
     if not hanabi_installed():
         livecore_install_extension()
@@ -4254,18 +4795,8 @@ def main() -> int:
         changed = livecore_update_script()
         renderer_changed = livecore_update_script("renderer/renderer.js")
         if changed or renderer_changed:
-            reloaded = False
-            if (not DRY_RUN and hanabi_installed()
-                    and HANABI_UUID in shell_enabled_extensions()):
-                # Recarrega o código novo da extensão Sem exigir logout.
-                run_cmd(["gnome-extensions", "disable", HANABI_UUID], check=False, timeout=10)
-                time.sleep(0.4)
-                res = run_cmd(["gnome-extensions", "enable", HANABI_UUID], check=False, timeout=10)
-                reloaded = res.returncode == 0
-            if reloaded:
-                print("Live Core atualizado e recarregado.", flush=True)
-            else:
-                print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
+            # Shell caches imported JS modules until the next session.
+            print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
 
     # Garante o clone embutido do Blur my Shell (com preset da configuração atual).
     blurmy_ensure_installed()

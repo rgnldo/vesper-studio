@@ -1,6 +1,7 @@
 """Temas autorais Vesper: catálogo, recolorização e camada GTK4 (sem tocar no sistema)."""
 import json
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -186,6 +187,39 @@ class AuthorialLayerTests(unittest.TestCase):
         ):
             self.assertIn(required, names)
 
+    def test_samples_are_local_and_decode_cursor(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                server, "icon_search_dirs", return_value=[(Path(tmp), "Usuário")]):
+            folder = Path(tmp) / "Example/scalable/places"
+            folder.mkdir(parents=True)
+            (folder / "folder.svg").write_text("<svg/>")
+            self.assertEqual(server.theme_sample("icons", "Example"), (b"<svg/>", "image/svg+xml"))
+            (folder / "user-home.svg").write_text("<svg id='home'/>")
+            self.assertEqual(server.theme_sample("icons", "Example", "left")[0], b"<svg id='home'/>")
+            self.assertIsNone(server.theme_sample("icons", "Example", "../folder"))
+            self.assertIsNone(server.theme_sample("icons", "../Example"))
+            cursor = Path(tmp) / "Example/cursors/left_ptr"
+            cursor.parent.mkdir()
+            cursor.write_bytes(b"Xcur")
+            self.assertIsNone(server.theme_sample("cursors", "Example"))
+            cursor.write_bytes(struct.pack("<4s16I", b"Xcur", 16, 1, 1, 0xfffd0002, 48, 28,
+                                           36, 0xfffd0002, 48, 1, 1, 1, 0, 0, 0, 0xffffffff))
+            self.assertTrue(server.theme_sample("cursors", "Example")[0].startswith(b"\x89PNG"))
+
+    def test_upgrade_adds_only_missing_gtk3_layer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            theme = Path(tmp)
+            authorial.upgrade_gtk3_layer(theme)
+            css = theme / "gtk-3.0/gtk.css"
+            self.assertFalse(css.exists())
+            (theme / "vesper-theme.json").write_text(json.dumps({
+                "generator": "vesper-studio", "name": theme.name, "appearance": "light"}))
+            authorial.upgrade_gtk3_layer(theme)
+            self.assertIn("Adwaita/gtk.css", css.read_text())
+            css.write_text("custom")
+            authorial.upgrade_gtk3_layer(theme)
+            self.assertEqual(css.read_text(), "custom")
+
     def test_generate_theme_creates_installable_theme_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(authorial, "stock_shell_css", return_value=FIXTURE_CSS), \
@@ -193,6 +227,7 @@ class AuthorialLayerTests(unittest.TestCase):
                 info = authorial.generate_theme("catppuccin/mocha", install_dir=tmp)
                 theme_dir = Path(info["path"])
                 self.assertEqual(theme_dir.name, "Vesper Catppuccin Mocha")
+                self.assertIn("Adwaita/gtk-dark.css", (theme_dir / "gtk-3.0/gtk.css").read_text())
                 self.assertTrue((theme_dir / "gnome-shell" / "gnome-shell.css").is_file())
                 self.assertTrue((theme_dir / "gtk-4.0" / "gtk.css").is_file())
                 self.assertTrue((theme_dir / "gtk-4.0" / "gtk-dark.css").is_file())

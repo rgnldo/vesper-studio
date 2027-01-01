@@ -48,6 +48,7 @@ class RotationTests(unittest.TestCase):
 
     def test_login_switch_back_to_interval(self):
         with patch.object(server, "build_state", return_value={}), \
+             patch.object(server, "shell_enabled_extensions", return_value=[]), \
              patch.object(server, "gsettings_get_string", return_value=self.xml.as_uri()), \
              patch.object(server, "set_background_uris") as apply:
             server.save_rotation({"items": self.items, "duration": 3600, "login": True})

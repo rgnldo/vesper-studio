@@ -83,6 +83,12 @@ def main():
             assert json.loads(saved.read_text())["live_folders"] == [str(selected)]
             assert json.loads(run("--status").stdout)["ok"]
             assert run("--serve").stdout.strip().splitlines()[-1] == url
+            request = urllib.request.Request(
+                url + "/api/theme", data=b'{"shell_theme":""}',
+                headers={"Content-Type": "application/json", "X-CSRF-Token": token, "Origin": url},
+            )
+            with opener.open(request, timeout=30) as response:
+                assert json.load(response)["ok"]
         except Exception:
             log = root / "state" / "vesper-studio" / "server.log"
             if log.is_file():

@@ -1,9 +1,12 @@
 """Listagem de temas: GTK 3 legado não deve aparecer na lista do Vesper."""
+import io
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
@@ -39,7 +42,9 @@ class ScanThemesTests(unittest.TestCase):
         with patch.object(server, "theme_search_dirs",
                           return_value=[(self.root, "Usuário")]), \
              patch.object(server, "shell_theme_compatibility",
-                          return_value=compat):
+                          return_value=compat), \
+             patch.object(server, "gtk_css_compatibility",
+                          return_value={"compatible": True, "css_errors": 0, "reason": "ok"}):
             options = server.scan_themes()
 
         gtk_names = {entry["name"] for entry in options["gtk"]}
@@ -59,7 +64,9 @@ class ScanThemesTests(unittest.TestCase):
         self._theme("Emacs", gtk3=True)
         self._theme("catppuccin", gtk3=True, gtk4=True)
         with patch.object(server, "theme_search_dirs",
-                          return_value=[(self.root, "Sistema")]):
+                          return_value=[(self.root, "Sistema")]), \
+             patch.object(server, "gtk_css_compatibility",
+                          return_value={"compatible": True, "css_errors": 0, "reason": "ok"}):
             gtk_names = {entry["name"] for entry in server.scan_themes()["gtk"]}
         self.assertEqual(gtk_names - {"Adwaita", "Adwaita-dark"}, {"catppuccin"})
 
@@ -407,3 +414,135 @@ class LayerDetectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GtkCssCompatibilityTests(unittest.TestCase):
+    """O parser do GTK instalado decide se o CSS GTK 4 pode ser oferecido."""
+
+    def setUp(self):
+        if not shutil.which("gjs"):
+            self.skipTest("gjs indisponível")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def _theme(self, name, css, dark=None, extra=None):
+        theme = self.root / name
+        (theme / "gtk-4.0").mkdir(parents=True)
+        (theme / "gtk-4.0" / "gtk.css").write_text(css, encoding="utf-8")
+        if dark is not None:
+            (theme / "gtk-4.0" / "gtk-dark.css").write_text(dark, encoding="utf-8")
+        for file, body in (extra or {}).items():
+            (theme / "gtk-4.0" / file).write_text(body, encoding="utf-8")
+        return theme
+
+    def test_valid_and_invalid_css_are_classified(self):
+        good = self._theme("Bom", "window { color: #fff; background-color: rgba(0,0,0,.5); }\n")
+        bad = self._theme("Ruim", "window { color: notacolor; }\n")
+        self.assertTrue(server.gtk_css_compatibility(good)["compatible"])
+        result = server.gtk_css_compatibility(bad)
+        self.assertFalse(result["compatible"])
+        self.assertGreaterEqual(result["css_errors"], 1)
+        self.assertIn("Incompatível", result["reason"])
+
+    def test_broken_dark_variant_is_rejected(self):
+        theme = self._theme("Escuro", "window { color: #fff; }\n", dark="window { color: nope; }\n")
+        result = server.gtk_css_compatibility(theme)
+        self.assertFalse(result["compatible"])
+        self.assertIn("gtk-dark.css", result["reason"])
+
+    def test_import_that_fails_when_linked_is_rejected(self):
+        theme = self._theme("Importado", '@import url("colors.css");\nwindow { color: red; }\n')
+        self.assertFalse(server.gtk_css_compatibility(theme)["compatible"])
+        (theme / "gtk-4.0" / "colors.css").write_text("window { color: blue; }\n", encoding="utf-8")
+        self.assertFalse(server.gtk_css_compatibility(theme)["compatible"])
+        (theme / "gtk-4.0" / "colors.css").unlink()
+        theme2 = self._theme("ComCores", '@import url("colors.css");\nwindow { color: red; }\n',
+                             extra={"colors.css": "window { color: blue; }\n"})
+        # A camada em ~/.config/gtk-4.0 não cria link para colors.css.
+        self.assertFalse(server.gtk_css_compatibility(theme2)["compatible"])
+
+    def test_missing_validator_fails_closed(self):
+        theme = self._theme("SemValidador", "window { color: red; }\n")
+        with patch.object(server.shutil, "which", return_value=None):
+            result = server.gtk_css_compatibility(theme)
+        self.assertFalse(result["compatible"])
+        self.assertIn("não validado", result["reason"])
+
+    def test_incompatible_theme_is_hidden_and_not_applied(self):
+        bad = self._theme("Antigo", "window { color: notacolor; }\n")
+        options = {
+            "gtk": [{"name": "Adwaita", "source": "Integrado", "path": ""}],
+            "gtk_incompatible": [{
+                "name": "Antigo", "source": "Usuário", "path": str(bad),
+                "compatible": False, "css_errors": 1, "reason": "Incompatível com GTK 4.24.",
+            }],
+            "shell": [], "shell_incompatible": [], "icons": [], "cursors": [],
+            "color_schemes": [], "accent_colors": [],
+        }
+        with patch.object(server, "scan_themes", return_value=options), \
+             patch.object(server, "gtk_css_compatibility",
+                          return_value={"compatible": False, "css_errors": 1, "reason": "Incompatível com GTK 4.24."}), \
+             patch.object(server, "gsettings_set_string") as write:
+            with patch.object(server, "theme_search_dirs",
+                              return_value=[(self.root, "Usuário")]), \
+                 patch.object(server, "shell_theme_compatibility",
+                              return_value={"compatible": True, "coverage": 100, "reason": "ok"}):
+                scanned = server.scan_themes()
+            self.assertEqual([entry["name"] for entry in scanned["gtk"]], ["Adwaita"])
+            self.assertEqual([entry["name"] for entry in scanned["gtk_incompatible"]], ["Antigo"])
+            with self.assertRaises(server.AppError) as caught:
+                server.apply_theme({"gtk_theme": "Antigo"})
+            write.assert_not_called()
+        self.assertEqual(caught.exception.status, 409)
+        self.assertIn("não foi aplicado", str(caught.exception))
+
+    def test_layer_activation_rejects_incompatible_theme_and_preserves_current(self):
+        current = self._theme("Atual", "window { color: #fff; }\n")
+        target = self._theme("Quebrado", "window { color: notacolor; }\n")
+        with patch.object(server, "DRY_RUN", False), \
+             patch.object(server, "active_layer_theme", return_value=current), \
+             patch.object(server, "_run_layer_script") as script, \
+             patch.object(server, "_run_layer_links") as links:
+            with self.assertRaises(server.AppError) as caught:
+                server.sync_libadwaita_layer(target)
+        self.assertEqual(caught.exception.status, 409)
+        self.assertIn("preservado", str(caught.exception))
+        script.assert_not_called()
+        links.assert_not_called()
+
+    def test_curated_feed_rejects_incompatible_gtk_css(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("Tema/gtk-4.0/gtk.css", "window { color: notacolor; }")
+        payload = archive.getvalue()
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        item = {
+            "id": "curado-teste", "name": "Curado Teste", "repo": "exemplo/tema",
+            "asset_kind": "release", "asset_prefix": "tema", "gnome": [51],
+            "install_root": "themes",
+        }
+        reason = "Incompatível com GTK 4.24: 1 erro(s) de CSS em gtk.css, linha 1."
+        with patch.object(server, "THEME_ICON_FEED", [item]), \
+             patch.object(server, "shell_version_info", return_value={"major": 51, "display": "51.2"}), \
+             patch.object(server, "github_latest_release", return_value={
+                 "tag_name": "v1",
+                 "assets": [{"name": "tema-v1.zip", "browser_download_url": "https://example.invalid/tema-v1.zip"}],
+             }), \
+             patch.object(server.urllib.request, "urlopen", return_value=Response(payload)), \
+             patch.object(server, "HOME", self.root / "home"), \
+             patch.object(server, "DRY_RUN", False), \
+             patch.object(server, "gtk_css_compatibility",
+                          return_value={"compatible": False, "css_errors": 1, "reason": reason}):
+            with self.assertRaises(server.AppError) as caught:
+                server.theme_feed_install({"id": "curado-teste"})
+        self.assertEqual(caught.exception.status, 409)
+        self.assertIn("não foi instalado", str(caught.exception))
+        self.assertFalse((self.root / "home" / ".themes" / "Tema").exists())

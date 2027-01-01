@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "0.2.12"
+version = "0.2.16"
 description = "Estúdio de aparência para Bluefin / GNOME — janela nativa Tauri"
 edition = "2021"
 rust-version = "1.77"
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
 
 [profile.dev]
 debug = 0

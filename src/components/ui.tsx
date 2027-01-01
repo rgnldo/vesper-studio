@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Check as CheckIcon, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
@@ -230,31 +230,109 @@ export function PageHeader({
   );
 }
 
-/** Linha de caixa de seleção usada nos ajustes de janela, vídeo e barra superior. */
+/** Chave de ativar/desativar no estilo do GNOME: azul quando ligada. */
+export function Switch({
+  checked,
+  onChange,
+  disabled = false,
+  label,
+  id,
+  className,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+  label: string;
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={clsx(
+        "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-50",
+        checked ? "bg-[#1683ff] hover:bg-[#3094ff]" : "bg-slate-700 hover:bg-slate-600",
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={clsx(
+          "pointer-events-none block size-6 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.45)] transition-transform duration-200 ease-out",
+          checked ? "translate-x-5" : "translate-x-0",
+        )}
+      />
+    </button>
+  );
+}
+
+/** Linha com rótulo à esquerda e chave à direita, usada em cartões e listas. */
+export function SwitchRow({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled = false,
+  className,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  label: ReactNode;
+  description?: ReactNode;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  return (
+    <div
+      className={clsx(
+        "flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/45 px-3.5 py-2.5",
+        disabled && "opacity-60",
+        className,
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <label
+          htmlFor={id}
+          className={clsx(
+            "block text-sm text-slate-200 select-none",
+            disabled ? "cursor-not-allowed" : "cursor-pointer hover:text-slate-50",
+          )}
+        >
+          {label}
+        </label>
+        {description && (
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{description}</p>
+        )}
+      </div>
+      <Switch
+        id={id}
+        checked={checked}
+        onChange={onChange}
+        disabled={disabled}
+        label={typeof label === "string" ? label : ""}
+      />
+    </div>
+  );
+}
+
+/** Compatibilidade: toda caixa booleana do Vesper usa a mesma chave. */
 export function Check({
   checked,
   onChange,
   label,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
-  // Caixa própria na paleta da interface (o checkbox nativo varia por tema).
-  return (
-    <label className="group flex cursor-pointer items-center gap-2.5 text-sm text-slate-300 select-none">
-      <input
-        type="checkbox"
-        className="peer sr-only"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-950/80 text-transparent transition peer-checked:border-indigo-400 peer-checked:bg-indigo-500 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400/60 peer-hover:border-slate-400">
-        <CheckIcon className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
-      </span>
-      <span className="transition group-hover:text-slate-100 peer-checked:text-slate-100">
-        {label}
-      </span>
-    </label>
-  );
+  return <SwitchRow checked={checked} onChange={onChange} label={label} disabled={disabled} />;
 }
