@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
-import { ChevronDown } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, FolderOpen, Info } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -192,7 +192,7 @@ export function Field({
         {label}
       </span>
       {children}
-      {hint && <span className="mt-1.5 block text-xs leading-relaxed text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-xs leading-relaxed text-slate-400">{hint}</span>}
     </label>
   );
 }
@@ -308,7 +308,7 @@ export function SwitchRow({
           {label}
         </label>
         {description && (
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{description}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{description}</p>
         )}
       </div>
       <Switch
@@ -335,4 +335,246 @@ export function Check({
   disabled?: boolean;
 }) {
   return <SwitchRow checked={checked} onChange={onChange} label={label} disabled={disabled} />;
+}
+
+/** Campo numérico que nunca entrega vazio/NaN: confirma só valores válidos. */
+export function NumberInput({
+  value,
+  onValue,
+  min,
+  max,
+  step = 1,
+  integer = false,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max"> & {
+  value: number;
+  onValue: (value: number) => void;
+  min: number;
+  max: number;
+  integer?: boolean;
+}) {
+  const [text, setText] = useState(String(value));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(String(value));
+  }, [value]);
+  const parse = (raw: string) => {
+    const number = Number(raw.replace(",", "."));
+    if (raw.trim() === "" || !Number.isFinite(number)) return null;
+    if (integer && !Number.isInteger(number)) return null;
+    return number >= min && number <= max ? number : null;
+  };
+  const invalid = parse(text) === null;
+  return (
+    <TextInput
+      {...props}
+      type="text"
+      inputMode={integer ? "numeric" : "decimal"}
+      value={text}
+      aria-invalid={invalid}
+      className={clsx(invalid && "border-rose-500/70 focus:border-rose-400", props.className)}
+      onFocus={(event) => {
+        focused.current = true;
+        props.onFocus?.(event);
+      }}
+      onChange={(event) => {
+        setText(event.target.value);
+        const parsed = parse(event.target.value);
+        if (parsed !== null) onValue(parsed);
+      }}
+      onBlur={(event) => {
+        focused.current = false;
+        setText(String(value));
+        props.onBlur?.(event);
+      }}
+      data-step={step}
+      title={props.title ?? `De ${String(min).replace(".", ",")} a ${String(max).replace(".", ",")}`}
+    />
+  );
+}
+
+/** Alternador de seções no estilo AdwViewSwitcher (abas internas da página). */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  items,
+  label,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  items: { id: T; label: string; icon?: typeof Info; badge?: ReactNode }[];
+  label: string;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const move = (index: number) => {
+    const next = (index + items.length) % items.length;
+    onChange(items[next].id);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex w-full gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/70 p-1 md:col-span-2"
+    >
+      {items.map(({ id, label: text, icon: Icon, badge }, index) => {
+        const selected = id === value;
+        return (
+          <button
+            key={id}
+            ref={(node) => {
+              refs.current[index] = node;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(id)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight") move(index + 1);
+              if (event.key === "ArrowLeft") move(index - 1);
+            }}
+            className={clsx(
+              "inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition",
+              selected
+                ? "bg-indigo-500/20 text-indigo-50 ring-1 ring-inset ring-indigo-400/40"
+                : "text-slate-300 hover:bg-slate-800/60 hover:text-slate-50",
+            )}
+          >
+            {Icon && <Icon className="size-4 shrink-0" aria-hidden="true" />}
+            <span className="truncate">{text}</span>
+            {badge}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Aviso persistente dentro da página (não some como um toast). */
+export function Banner({
+  tone = "info",
+  title,
+  children,
+  action,
+}: {
+  tone?: "info" | "warn";
+  title: ReactNode;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
+  const Icon = tone === "warn" ? AlertTriangle : Info;
+  return (
+    <div
+      role={tone === "warn" ? "alert" : "status"}
+      className={clsx(
+        "flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center md:col-span-2",
+        tone === "warn"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
+          : "border-sky-500/30 bg-sky-500/10 text-sky-100",
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={clsx("size-5 shrink-0", tone === "warn" ? "text-amber-300" : "text-sky-300")}
+      />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{title}</p>
+        {children && <div className="mt-0.5 text-sm leading-relaxed opacity-90">{children}</div>}
+      </div>
+      {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * Barra de rascunho: todo conjunto de campos que só vale após "Salvar" usa a
+ * mesma barra (Descartar/Salvar) e o mesmo indicador de alterações pendentes.
+ */
+export function DraftBar({
+  dirty,
+  busy,
+  onDiscard,
+  onSave,
+  saveLabel = "Salvar",
+  busyLabel = "Salvando…",
+  disabled,
+  sticky = false,
+  hint,
+  saveEnabled,
+}: {
+  dirty: boolean;
+  busy?: boolean;
+  onDiscard: () => void;
+  onSave: () => void;
+  saveLabel?: string;
+  busyLabel?: string;
+  disabled?: boolean;
+  sticky?: boolean;
+  hint?: ReactNode;
+  /** Permite salvar sem alterações (ex.: ativar uma rotação já configurada). */
+  saveEnabled?: boolean;
+}) {
+  return (
+    <div
+      className={clsx(
+        "flex flex-wrap items-center gap-3 rounded-xl border p-3",
+        sticky && "sticky bottom-3 z-10 shadow-xl backdrop-blur md:col-span-2",
+        dirty ? "border-amber-500/40 bg-slate-900/95" : "border-slate-800 bg-slate-900/80",
+      )}
+    >
+      <span className="flex items-center gap-2 text-sm text-slate-300" aria-live="polite">
+        <span
+          aria-hidden="true"
+          className={clsx("size-2 rounded-full", dirty ? "bg-amber-400" : "bg-emerald-400")}
+        />
+        {dirty ? "Alterações pendentes" : hint ?? "Sem alterações pendentes"}
+      </span>
+      <div className="ml-auto flex flex-wrap gap-2">
+        <Button onClick={onDiscard} disabled={!dirty || busy}>
+          Descartar
+        </Button>
+        <Button variant="primary" onClick={onSave} disabled={!(saveEnabled ?? dirty) || busy || disabled}>
+          {busy ? busyLabel : saveLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Selo para controles que aplicam na hora, sem rascunho. */
+export function LiveBadge() {
+  return <Pill>Aplica na hora</Pill>;
+}
+
+/** Botão com o caminho da pasta, que abre o seletor de pastas. */
+export function FolderField({
+  label,
+  hint,
+  path,
+  onPick,
+}: {
+  label: string;
+  hint?: ReactNode;
+  path: string;
+  onPick: () => void;
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      <button
+        type="button"
+        onClick={onPick}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-left text-sm text-slate-100 transition hover:border-slate-500"
+      >
+        <span className="min-w-0 truncate" title={path}>
+          {path ? shortHome(path) : "Escolher pasta…"}
+        </span>
+        <FolderOpen className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+    </Field>
+  );
+}
+
+export function shortHome(path: string): string {
+  return path.replace(/^\/home\/[^/]+/, "~").replace(/^\/var\/home\/[^/]+/, "~");
 }

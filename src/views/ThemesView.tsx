@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import PackageCatalog from "./PackageCatalog";
-import { Button, Card, Check as Checkbox, ConfirmAction, Field, Note, PageHeader, Pill, Select, Switch } from "../components/ui";
+import { Button, Card, Check as Checkbox, ConfirmAction, DraftBar, Field, LiveBadge, Note, PageHeader, Pill, Select, Switch } from "../components/ui";
+import { useActions } from "../lib/actions";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -86,10 +87,11 @@ export function ThemesView({
   const [edits, setEdits] = useState<Partial<ThemeDraft>>({});
   const draft = { ...draftFromState(state), ...edits };
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState("");
+  const actions = useActions(onState, toast);
+  const { anyPending } = actions;
 
   const dirty = Object.keys(themeDiff(current, edits)).length > 0;
-  const locked = busy || Boolean(pending);
+  const locked = busy || anyPending();
   const setField = (field: keyof ThemeDraft, value: string) => {
     if (locked) return;
     setEdits((prev) => {
@@ -99,26 +101,16 @@ export function ThemesView({
     });
   };
 
-  const run = async (
+  const run = (
     key: string,
     loader: () => Promise<{ state?: AppState; message?: string }>,
     fallback: string,
-    after?: (state: AppState) => void,
-  ) => {
-    setPending(key);
-    try {
-      const result = await loader();
-      if (result.state) {
-        onState(result.state);
-        after?.(result.state);
-      }
-      toast(result.message || fallback, "success", 9000);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : fallback, "error", 9000);
-    } finally {
-      setPending("");
-    }
-  };
+    after?: () => void,
+  ) => actions.run(key, loader, fallback, (result) => {
+    if (result.state) after?.();
+  });
+  // Nesta tela as ações são exclusivas (locked): há no máximo uma em curso.
+  const pending = actions.keys[0] ?? "";
   const discard = () => setEdits({});
 
   const applyDraft = async () => {
@@ -335,6 +327,52 @@ export function ThemesView({
           </Card>
         ))}
 
+      <Card
+        wide
+        title="Desfoque (Blur my Shell)"
+        subtitle="Vidro fosco no painel, na visão geral e em outras áreas do GNOME."
+        aside={<span className="flex gap-2"><LiveBadge /><Pill tone={blurActive ? "ok" : "subtle"}>{blurLabel}</Pill></span>}
+      >
+        <div className="grid gap-4">
+          {blurAreas.length > 0 && (
+            <fieldset disabled={locked} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {blurAreas.map(([key, label]) => (
+                <Checkbox key={key} label={label} checked={blurmy.areas[key]} disabled={locked}
+                  onChange={(value) => void configureBlur(key, value)} />
+              ))}
+            </fieldset>
+          )}
+          {blurmy.enabled && !blurActive && (
+            <Note tone="warn">O GNOME ainda não carregou a extensão. Se acabou de instalá-la, saia e entre na sessão.</Note>
+          )}
+          {blurInstalled && !blurmy.enabled && (
+            <Note>As áreas selecionadas serão usadas ao ativar a extensão.</Note>
+          )}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/45 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-100">Desfoque nas áreas do GNOME</p>
+              <Note>
+                {!blurInstalled
+                  ? "Instale a extensão e ative o desfoque nas áreas selecionadas."
+                  : blurmy.enabled
+                    ? "Desative para voltar ao visual sem desfoque."
+                    : "Ative para aplicar o desfoque nas áreas selecionadas."}
+              </Note>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {(pending === "blurmy" || pending === "blur:enabled") && (
+                <span className="text-xs text-slate-400">Aplicando…</span>
+              )}
+              <Switch
+                checked={Boolean(blurmy.enabled)}
+                disabled={locked}
+                label={blurInstalled ? "Ativar Blur my Shell" : "Instalar e ativar Blur my Shell"}
+                onChange={() => void (blurInstalled ? configureBlur("enabled", !blurmy.enabled) : installBlur())}
+              />
+            </div>
+          </div>
+        </div>
+      </Card>
     </>
   );
 
@@ -378,7 +416,7 @@ export function ThemesView({
                   <p className="text-xs leading-relaxed text-slate-400">{item.description}</p>
                   <p
                     className={
-                      "flex items-start gap-1.5 text-[11px] leading-snug font-medium " +
+                      "flex items-start gap-1.5 text-xs leading-snug font-medium " +
                       (compatible ? "text-emerald-300" : "text-rose-300")
                     }
                     title={String(item.reason ?? "")}
@@ -397,11 +435,11 @@ export function ThemesView({
                       {compatible && item.coverage != null ? ` · ${item.coverage}%` : ""}
                     </span>
                   </p>
-                  <small className="text-[11px] text-slate-500">
+                  <small className="text-xs text-slate-400">
                     {item.source} · {item.kind === "icon" ? "Ícones" : "Tema"}
                   </small>
                   {item.provides && (
-                    <small className="text-[11px] text-slate-500">Fornece: {item.provides}</small>
+                    <small className="text-xs text-slate-400">Fornece: {item.provides}</small>
                   )}
                   <div className="mt-auto grid gap-2 pt-2 xl:grid-cols-2">
                     {item.url && (
@@ -473,7 +511,7 @@ export function ThemesView({
                 <div className="flex flex-1 flex-col gap-1.5 p-3.5">
                   <strong className="text-sm">{item.name}</strong>
                   <p className="text-xs leading-relaxed text-slate-400">{item.description}</p>
-                  <small className="text-[11px] text-slate-500">
+                  <small className="text-xs text-slate-400">
                     {item.author || "Vesper"} · Tema autoral · {appearanceLabel}
                     {installed ? " · gerado" : ""}
                   </small>
@@ -532,52 +570,7 @@ export function ThemesView({
         </div>
       </Card>
 
-      <Card
-        wide
-        title="Blur my Shell"
-        subtitle="Escolha onde aplicar o desfoque. As alterações são salvas imediatamente."
-        aside={<Pill tone={blurActive ? "ok" : "subtle"}>{blurLabel}</Pill>}
-      >
-        <div className="grid gap-4">
-          {blurAreas.length > 0 && (
-            <fieldset disabled={locked} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {blurAreas.map(([key, label]) => (
-                <Checkbox key={key} label={label} checked={blurmy.areas[key]} disabled={locked}
-                  onChange={(value) => void configureBlur(key, value)} />
-              ))}
-            </fieldset>
-          )}
-          {blurmy.enabled && !blurActive && (
-            <Note tone="warn">O GNOME ainda não carregou a extensão. Se acabou de instalá-la, saia e entre na sessão.</Note>
-          )}
-          {blurInstalled && !blurmy.enabled && (
-            <Note>As áreas selecionadas serão usadas ao ativar a extensão.</Note>
-          )}
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/45 px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-slate-100">Desfoque nas áreas do GNOME</p>
-              <Note>
-                {!blurInstalled
-                  ? "Instale a extensão e ative o desfoque nas áreas selecionadas."
-                  : blurmy.enabled
-                    ? "Desative para voltar ao visual sem desfoque."
-                    : "Ative para aplicar o desfoque nas áreas selecionadas."}
-              </Note>
-            </div>
-            <div className="flex shrink-0 items-center gap-3">
-              {(pending === "blurmy" || pending === "blur:enabled") && (
-                <span className="text-xs text-slate-400">Aplicando…</span>
-              )}
-              <Switch
-                checked={Boolean(blurmy.enabled)}
-                disabled={locked}
-                label={blurInstalled ? "Ativar Blur my Shell" : "Instalar e ativar Blur my Shell"}
-                onChange={() => void (blurInstalled ? configureBlur("enabled", !blurmy.enabled) : installBlur())}
-              />
-            </div>
-          </div>
-        </div>
-      </Card>
+
 
     </div>
   );
@@ -585,20 +578,16 @@ export function ThemesView({
   return (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
       {appearance}
-      <div className="sticky bottom-3 z-10 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-xl backdrop-blur md:col-span-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex items-center gap-2 text-sm text-slate-400">
-            <span className={"h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")} />
-            {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
-          </span>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <Button onClick={discard} disabled={!dirty || locked}>Descartar</Button>
-            <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
-              {busy ? "Aplicando…" : "Aplicar alterações"}
-            </Button>
-          </div>
-        </div>
-      </div>
+      <DraftBar
+        sticky
+        dirty={dirty}
+        busy={busy}
+        onDiscard={discard}
+        onSave={() => void applyDraft()}
+        saveLabel="Aplicar alterações"
+        busyLabel="Aplicando…"
+        disabled={locked}
+      />
     </div>
   );
 }

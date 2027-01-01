@@ -33,7 +33,7 @@ export function Topbar({
             <h1 className="hidden text-lg font-semibold tracking-tight md:block">Vesper</h1>
             {version && (
               <span
-                className="hidden rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-200 lg:inline"
+                className="hidden rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-200 lg:inline"
                 title="Versão do Vesper"
               >
                 v{version}

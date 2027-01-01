@@ -106,11 +106,37 @@ class BlurMyTests(unittest.TestCase):
              patch.object(server, "blurmy_install_extension") as install:
             server.blurmy_ensure_installed()
             install.assert_not_called()
+        # A cópia da distro é respeitada: nada é instalado por cima dela.
         with patch.object(server, "blurmy_bundled", return_value=True), \
              patch.object(server, "blurmy_user_installed", return_value=False), \
+             patch.object(server, "blurmy_system_installed", return_value=True), \
+             patch.object(server, "blurmy_install_extension") as install:
+            server.blurmy_ensure_installed()
+            install.assert_not_called()
+        with patch.object(server, "blurmy_bundled", return_value=True), \
+             patch.object(server, "blurmy_user_installed", return_value=False), \
+             patch.object(server, "blurmy_system_installed", return_value=False), \
              patch.object(server, "blurmy_install_extension") as install:
             server.blurmy_ensure_installed()
             install.assert_called_once_with(seed_preset=True)
+
+    def test_reinstall_keeps_backup_of_user_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = self._bundle(root)
+            target = root / "user-ext" / server.BLURMY_UUID
+            target.mkdir(parents=True)
+            (target / "extension.js").write_text("// editado pelo usuário", encoding="utf-8")
+            with patch.object(server, "DRY_RUN", False), \
+                 patch.object(server, "BLURMY_BUNDLE_DIR", bundle / server.BLURMY_UUID), \
+                 patch.object(server, "BLURMY_DIR", target), \
+                 patch.object(server, "STATE_DIR", root / "state"):
+                info = server.blurmy_install_extension(seed_preset=False)
+            self.assertTrue(info["installed"])
+            self.assertEqual((target / "extension.js").read_text(encoding="utf-8"), "// clone")
+            backup = root / "state/backups/dirs" / f"extension-{server.BLURMY_UUID}" / "extension.js"
+            self.assertEqual(backup.read_text(encoding="utf-8"), "// editado pelo usuário")
+            self.assertEqual(sorted(p.name for p in target.parent.iterdir()), [server.BLURMY_UUID])
 
     def test_state_without_gnome_tools_does_not_crash(self):
         with patch.object(server, "blurmy_bundled", return_value=True), \

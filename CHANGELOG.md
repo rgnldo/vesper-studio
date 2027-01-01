@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.17
+
+- Segurança e dados: Live Core, Blur my Shell e temas do feed são instalados
+  por troca atômica de pasta, com a versão anterior guardada em
+  ~/.local/state/vesper-studio/backups. O clone do Blur my Shell não é mais
+  instalado por cima da cópia da distro, e temas autorais só substituem pastas
+  geradas pelo Vesper.
+- Feed curado: mesmos limites do catálogo (128 MB, entradas, caminhos e links);
+  o download não bloqueia mais as outras ações.
+- Live Core: “não mostrar na tela de bloqueio” passa a valer com o desfoque do
+  Blur my Shell ativo. Após atualizar, saia e entre novamente na sessão.
+- Vídeo: uma ativação que falha volta ao estado anterior; o reparo automático
+  não concorre com ações do usuário; extensões em ERROR não contam como
+  carregadas. O tema avisa quando a User Themes não pôde ser ativada.
+- Desempenho: o estado é lido com 12 processos em vez de 58.
+- Servidor local: tempo limite de conexão e bloqueio de carregamento por
+  páginas de outros sites.
+- Papéis de parede: painel “Agora na tela” com prévia grande e ações rápidas,
+  sub-abas Imagens, Vídeos e Tela de login, galerias com selo do item em uso e
+  confirmação antes de trocar o vídeo por uma imagem.
+- Edição consistente: controles imediatos têm o selo “Aplica na hora”; os
+  demais usam a barra “Alterações pendentes · Descartar/Salvar”, que envia só
+  o que mudou. O estado é atualizado ao focar a janela e a cada 20 s, e o
+  relogin aparece num aviso fixo com “Verificar novamente”.
+- Blur my Shell passou do Catálogo para Aparência.
+- Acessibilidade: mais contraste, anel de foco visível, erros anunciados como
+  alerta, seletor de pastas modal e campos numéricos validados.
+
 ## 0.2.16
 
 - Live Core: quando o JavaScript da extensão é atualizado depois que a sessão

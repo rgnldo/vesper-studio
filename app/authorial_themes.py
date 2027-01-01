@@ -28,6 +28,7 @@ import shutil
 import html as html_lib
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from child_env import external_env
@@ -665,9 +666,24 @@ def generate_theme(theme_id: str, install_dir: Path | str | None = None) -> dict
         (staging / "gtk-4.0" / "gtk-dark.css").write_text(gtk_css, encoding="utf-8")
         (staging / "index.theme").write_text(index_theme, encoding="utf-8")
         (staging / "vesper-theme.json").write_text(marker, encoding="utf-8")
+        old = None
+        if target.is_symlink() or target.is_file():
+            raise AuthorialThemeError(f"{target} não é uma pasta do Vesper.")
         if target.exists():
-            shutil.rmtree(target)
-        staging.replace(target)
+            # Só substitui o que o próprio Vesper gerou.
+            if not (target / "vesper-theme.json").is_file():
+                raise AuthorialThemeError(
+                    f"Já existe um tema “{name}” que não foi criado pelo Vesper; ele foi mantido.")
+            old = target.with_name(f".{target.name}.vesper-old-{os.getpid()}-{time.monotonic_ns()}")
+            target.rename(old)
+        try:
+            staging.rename(target)
+        except OSError:
+            if old is not None:
+                old.rename(target)
+            raise
+        if old is not None:
+            shutil.rmtree(old, ignore_errors=True)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

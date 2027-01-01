@@ -44,6 +44,18 @@ var Logger = class {
     console.trace(...this.processArgs(args));
   }
 };
+function isLockScreenContainer(actor) {
+  // O Shell usa a classe "screen-shield-background"; com o Blur my Shell
+  // desfocando a tela de bloqueio, o fundo fica num St.Widget chamado
+  // "screen-shield-background-source" (só nome, sem classe). Sobe a árvore.
+  for (let node = actor, depth = 0; node && depth < 6; node = node.get_parent?.(), depth++) {
+    const name = node.name ?? "";
+    const styleClass = node.style_class ?? "";
+    if (name.startsWith("screen-shield-background") || styleClass.includes("screen-shield-background"))
+      return true;
+  }
+  return false;
+}
 function getMethods(obj) {
   const properties = /* @__PURE__ */ new Set();
   let currentObj = obj;
@@ -399,8 +411,7 @@ var LiveWallpaper = GObject2.registerClass(
       this.applyWallpaper();
     }
     isLockScreen() {
-      const group = this.metaBackgroundGroup;
-      return group?.style_class?.includes("screen-shield-background") ?? false;
+      return isLockScreenContainer(this.metaBackgroundGroup);
     }
     applyBounds() {
       const monitor = Main.layoutManager.monitors[this.monitorIndex];
@@ -587,7 +598,7 @@ var GnomeShellOverride = class {
       (originalMethod) => {
         return function() {
           const backgroundActor = originalMethod.call(this);
-          const isLockScreen = this._container?.style_class?.includes("screen-shield-background") ?? false;
+          const isLockScreen = isLockScreenContainer(this._container);
           if (isLockScreen && !thisRef.settings.get_boolean("show-on-lock-screen")) {
             logger3.debug("Skipping live wallpaper on lock screen");
             return backgroundActor;

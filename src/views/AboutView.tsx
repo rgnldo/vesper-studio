@@ -47,7 +47,7 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
             />
             <span className="flex items-center gap-2 text-lg">
               Vesper
-              <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-200">
+              <span className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-2 py-0.5 text-xs font-semibold text-indigo-200">
                 v{String(app.version ?? "?")}
               </span>
             </span>
@@ -100,7 +100,8 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
           <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/share/vesper-studio</code>
           <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/state/vesper-studio</code>
           <Note>
-            O catálogo acessa o GitHub para baixar temas e ícones.
+            O Catálogo baixa pacotes do GNOME-Look (pling.com); a Seleção do Vesper baixa os temas
+            curados do GitHub. Nada é enviado: só o item escolhido é baixado.
           </Note>
           <Note>
             Temas autorais gerados em ~/.local/share/themes; presets e backups em ~/.local/state.

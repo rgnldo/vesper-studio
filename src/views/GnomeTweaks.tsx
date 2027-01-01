@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, Check, Field, Note, PageHeader, Pill, Select, Switch, TextInput } from "../components/ui";
+import { Button, Card, Check, DraftBar, Field, LiveBadge, Note, PageHeader, Pill, Select, Switch, TextInput } from "../components/ui";
+import { useActions, useDraft } from "../lib/actions";
 import { api } from "../lib/api";
 import type { AppState, Json, ToastKind } from "../lib/types";
 
@@ -58,24 +59,7 @@ function fontsFromState(dt: Json): FontsDraft {
 
 /** Cartões de ajustes do GNOME (janela, fontes e inicialização) na aba Temas. */
 export function GnomeTweaks({ state, onState, toast }: Props) {
-  const [pending, setPending] = useState("");
-
-  const run = async (
-    key: string,
-    loader: () => Promise<{ state?: AppState; message?: string }>,
-    fallback: string,
-  ) => {
-    setPending(key);
-    try {
-      const result = await loader();
-      if (result.state) onState(result.state);
-      toast(result.message || fallback, "success", 9000);
-    } catch (err) {
-      toast(err instanceof Error ? err.message : fallback, "error", 9000);
-    } finally {
-      setPending("");
-    }
-  };
+  const { run, isPending, anyPending } = useActions(onState, toast);
 
   // Ajustes do GNOME (funções do GNOME Tweaks assumidas pelo Vesper)
   const dt = (state.desktop_tweaks ?? {}) as Json;
@@ -88,18 +72,32 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
   const tweaksCall = (body: Json, key: string, fallback: string) =>
     run(key, () => api("/api/desktop-tweaks", { method: "POST", body }), fallback);
 
+  // Cliques seguidos antes da resposta do GNOME partem do último pedido, não
+  // do estado (ainda antigo) vindo do servidor: nenhuma alteração se perde.
+  const buttonsRef = useRef({
+    minimize: Boolean(dtButtons.minimize),
+    maximize: Boolean(dtButtons.maximize),
+    close: Boolean(dtButtons.close),
+  });
+  const buttonsBusy = anyPending("dt:buttons");
+  useEffect(() => {
+    if (!buttonsBusy) {
+      buttonsRef.current = {
+        minimize: Boolean(dtButtons.minimize),
+        maximize: Boolean(dtButtons.maximize),
+        close: Boolean(dtButtons.close),
+      };
+    }
+  }, [buttonsBusy, dtButtons.minimize, dtButtons.maximize, dtButtons.close]);
+
   const toggleTitlebarButton = (name: string, checked: boolean) => {
-    const next = {
-      minimize: Boolean(dtButtons.minimize),
-      maximize: Boolean(dtButtons.maximize),
-      close: Boolean(dtButtons.close),
-      [name]: checked,
-    };
+    const next = { ...buttonsRef.current, [name]: checked };
     if (!next.minimize && !next.maximize && !next.close) {
       toast("Mantenha ao menos um botão na barra de título.", "error", 5000);
       return;
     }
-    void tweaksCall({ buttons: next }, `dt:${name}`, "Botões da barra de título atualizados.");
+    buttonsRef.current = next;
+    void tweaksCall({ buttons: next }, `dt:buttons:${name}:${Date.now()}`, "Botões da barra de título atualizados.");
   };
 
   const commitScale = () => {
@@ -108,32 +106,19 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
     void tweaksCall({ text_scaling: target }, "dt:scale", "Escala de texto atualizada.");
   };
 
-  // Fontes (GNOME Tweaks › Fontes): rascunho local até clicar em Salvar fontes.
-  const [fonts, setFonts] = useState<FontsDraft>(() => fontsFromState(dt));
-  const fontsFromDt = fontsFromState(dt);
-  const fontsKey = JSON.stringify(fontsFromDt);
-  const fontsDirty = JSON.stringify(fonts) !== fontsKey;
-  const fontsDirtyRef = useRef(false);
-  fontsDirtyRef.current = fontsDirty;
-  useEffect(() => {
-    if (!fontsDirtyRef.current) setFonts(fontsFromState(dt));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fontsKey]);
-
-  const setFontField = <K extends keyof FontsDraft>(field: K, value: FontsDraft[K]) =>
-    setFonts((prev) => ({ ...prev, [field]: value }));
+  // Fontes (GNOME Tweaks › Fontes): rascunho local até clicar em Salvar.
+  const fontsDraft = useDraft(fontsFromState(dt));
+  const fonts = fontsDraft.draft;
+  const fontsDirty = fontsDraft.dirty;
+  const setFontField = fontsDraft.set;
 
   const saveFonts = () => {
-    const base = fontsFromState(dt);
-    const diff: Json = {};
-    for (const key of Object.keys(fonts) as (keyof FontsDraft)[]) {
-      if (fonts[key] !== base[key]) diff[key] = fonts[key];
-    }
-    if (!Object.keys(diff).length) return;
+    if (!fontsDirty) return;
     void run(
       "fonts",
-      () => api("/api/desktop-tweaks", { method: "POST", body: { fonts: diff } }),
+      () => api("/api/desktop-tweaks", { method: "POST", body: { fonts: fontsDraft.changes } }),
       "Fontes atualizadas.",
+      fontsDraft.discard,
     );
   };
 
@@ -201,7 +186,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
       <Card
         wide
         title="Janelas e barra superior"
-        aside={<Pill>Aplicação imediata</Pill>}
+        aside={<LiveBadge />}
       >
         <div className="grid gap-5 md:grid-cols-3">
           <div>
@@ -236,7 +221,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
               max={2}
               step={0.05}
               value={scale}
-              disabled={pending === "dt:scale"}
+              disabled={isPending("dt:scale")}
               onChange={(event) => setScale(Number(event.target.value))}
               onPointerUp={() => commitScale()}
               onKeyUp={() => commitScale()}
@@ -280,7 +265,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
         wide
         title="Fontes"
         subtitle="Informe a família e o tamanho, por exemplo: Adwaita Sans 11."
-        aside={fontsDirty && <Pill tone="warn">Alterações pendentes</Pill>}
+        aside={fontsDirty && <Pill tone="warn">Não salvo</Pill>}
       >
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -328,12 +313,13 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
               </Select>
             </Field>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" onClick={saveFonts} disabled={!fontsDirty || pending === "fonts"}>
-              {pending === "fonts" ? "Salvando…" : "Salvar fontes"}
-            </Button>
-            <Button disabled={!fontsDirty || pending === "fonts"} onClick={() => setFonts(fontsFromDt)}>Descartar</Button>
-          </div>
+          <DraftBar
+            dirty={fontsDirty}
+            busy={isPending("fonts")}
+            onDiscard={fontsDraft.discard}
+            onSave={saveFonts}
+            saveLabel="Salvar fontes"
+          />
         </div>
       </Card>
 
@@ -366,7 +352,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                           {name}
                         </p>
                         {detail && (
-                          <p className="mt-0.5 truncate text-[11px] text-slate-500" title={detail}>
+                          <p className="mt-0.5 truncate text-xs text-slate-400" title={detail}>
                             {detail}
                           </p>
                         )}
@@ -376,7 +362,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                           <span className="text-xs text-slate-400">Iniciar</span>
                           <Switch
                             checked={Boolean(item.enabled)}
-                            disabled={pending === `startup-toggle:${id}`}
+                            disabled={isPending(`startup-toggle:${id}`)}
                             label={`Iniciar ${name} com a sessão`}
                             onChange={(value) =>
                               void run(
@@ -392,7 +378,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                           />
                         </div>
                         <Button
-                          disabled={pending === `startup-remove:${id}`}
+                          disabled={isPending(`startup-remove:${id}`)}
                           onClick={() =>
                             void run(
                               `startup-remove:${id}`,
@@ -440,13 +426,13 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
               <Button
                 variant="primary"
                 onClick={addInstalled}
-                disabled={!chosenCandidate || pending === `startup-add:${chosenCandidate}`}
+                disabled={!chosenCandidate || isPending(`startup-add:${chosenCandidate}`)}
                 className="shrink-0"
               >
-                {pending === `startup-add:${chosenCandidate}` ? "Adicionando…" : "Adicionar"}
+                {isPending(`startup-add:${chosenCandidate}`) ? "Adicionando…" : "Adicionar"}
               </Button>
             </div>
-            <div className="flex items-center gap-3 text-[11px] tracking-wide text-slate-500 uppercase">
+            <div className="flex items-center gap-3 text-xs tracking-wide text-slate-400 uppercase">
               <span className="h-px flex-1 bg-slate-800" />
               ou comando próprio
               <span className="h-px flex-1 bg-slate-800" />
@@ -475,9 +461,9 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
             <div>
               <Button
                 onClick={addCustom}
-                disabled={pending === "startup-custom" || !customCommand.trim()}
+                disabled={isPending("startup-custom") || !customCommand.trim()}
               >
-                {pending === "startup-custom" ? "Adicionando…" : "Adicionar comando"}
+                {isPending("startup-custom") ? "Adicionando…" : "Adicionar comando"}
               </Button>
             </div>
           </div>

@@ -17,7 +17,6 @@ import json
 import mimetypes
 import os
 import re
-import shlex
 import secrets
 import shlex
 import shutil
@@ -47,7 +46,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.16"
+VERSION = "0.2.17"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -301,11 +300,57 @@ def parse_gvariant_list(raw: str | None) -> list[str]:
     return []
 
 
+# Durante build_state(), cada schema é lido uma única vez com
+# `gsettings list-recursively` em vez de um processo por chave.
+_GSETTINGS_SNAPSHOT = threading.local()
+
+
+def _snapshot_schema(schema: str) -> dict[str, str] | None:
+    cache = getattr(_GSETTINGS_SNAPSHOT, "schemas", None)
+    if cache is None:
+        return None
+    if schema not in cache:
+        values: dict[str, str] = {}
+        res = run_cmd(["gsettings", "list-recursively", schema], check=False)
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                owner, _, rest = line.partition(" ")
+                key, _, value = rest.partition(" ")
+                if owner == schema and key:
+                    values[key] = value.strip()
+        cache[schema] = values if res.returncode == 0 else None
+    return cache[schema]
+
+
+class gsettings_snapshot:
+    """Contexto de leitura: as consultas repetidas viram uma por schema."""
+
+    def __enter__(self):
+        self.outer = getattr(_GSETTINGS_SNAPSHOT, "schemas", None)
+        if self.outer is None:
+            _GSETTINGS_SNAPSHOT.schemas = {}
+        return self
+
+    def __exit__(self, *exc):
+        if self.outer is None:
+            _GSETTINGS_SNAPSHOT.schemas = None
+        return False
+
+
+def snapshot_memo(name: str, compute):
+    """Reaproveita um resultado dentro do mesmo snapshot (uma requisição)."""
+    cache = getattr(_GSETTINGS_SNAPSHOT, "schemas", None)
+    if cache is None:
+        return compute()
+    key = ("memo", name)
+    if key not in cache:
+        cache[key] = compute()
+    return cache[key]
+
+
 def gsettings_get_string(schema: str, key: str) -> str:
-    res = run_cmd(["gsettings", "get", schema, key], check=False)
-    if res.returncode != 0:
-        return ""
-    return parse_gvariant_string(res.stdout)
+    raw = gsettings_get_raw(schema, key)
+    return parse_gvariant_string(raw) if raw else ""
 
 
 def gsettings_set_string(schema: str, key: str, value: str) -> None:
@@ -313,6 +358,9 @@ def gsettings_set_string(schema: str, key: str, value: str) -> None:
 
 
 def gsettings_get_raw(schema: str, key: str) -> str:
+    values = _snapshot_schema(schema)
+    if values is not None and key in values:
+        return values[key]
     res = run_cmd(["gsettings", "get", schema, key], check=False)
     if res.returncode != 0:
         return ""
@@ -341,6 +389,10 @@ def gsettings_set_variant(schema: str, key: str, value: object) -> None:
 
 
 def shell_enabled_extensions() -> list[str]:
+    return list(snapshot_memo("enabled-extensions", _shell_enabled_extensions))
+
+
+def _shell_enabled_extensions() -> list[str]:
     # Sem dconf/gsettings (ambientes mínimos, CI) a lista fica vazia em vez de
     # derrubar a rota que só queria consultar o estado.
     enabled: list[str] = []
@@ -368,14 +420,18 @@ def user_theme_schema_available() -> bool:
     No GNOME OS puro ela não vem por padrão; sem o schema, qualquer
     gsettings set em org.gnome.shell.extensions.user-theme falharia.
     """
-    res = run_cmd(["gsettings", "list-schemas"], check=False, timeout=10)
-    return res.returncode == 0 and "org.gnome.shell.extensions.user-theme" in res.stdout.split()
+    def compute() -> bool:
+        res = run_cmd(["gsettings", "list-schemas"], check=False, timeout=10)
+        return res.returncode == 0 and "org.gnome.shell.extensions.user-theme" in res.stdout.split()
+    return snapshot_memo("user-theme-schema", compute)
 
 
-def ensure_user_theme_enabled() -> None:
-    if user_theme_enabled():
-        return
-    run_cmd(["gnome-extensions", "enable", SHELL_USER_THEME_UUID], check=False)
+def ensure_user_theme_enabled() -> bool:
+    """Ativa a User Themes; devolve False se o GNOME recusar."""
+    if DRY_RUN or user_theme_enabled():
+        return True
+    result = run_cmd(["gnome-extensions", "enable", SHELL_USER_THEME_UUID], check=False)
+    return result.returncode == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1093,7 +1149,7 @@ def current_theme() -> dict:
 
 
 def browse_home_dirs(raw_path: str = "") -> dict:
-    home_real = HOME_REAL if "HOME_REAL" in globals() else HOME.resolve()
+    home_real = HOME.resolve()
     if not isinstance(raw_path, str) or not raw_path:
         current = home_real
     else:
@@ -1687,6 +1743,52 @@ def theme_feed_state() -> list[dict]:
     return result
 
 
+def swap_directory(staging: Path, target: Path, backup_name: str | None = None) -> None:
+    """Troca `target` por `staging` sem janela em que nada exista.
+
+    O conteúdo anterior é renomeado ao lado do destino e só é apagado depois da
+    troca. Com `backup_name`, ele é guardado em STATE_DIR/backups em vez de
+    apagado. Em caso de falha, o original volta ao lugar.
+    """
+    if target.is_symlink() or target.is_file():
+        raise OSError(f"{target} não é uma pasta comum.")
+    old = None
+    if target.exists():
+        old = target.with_name(f".{target.name}.vesper-old-{secrets.token_hex(4)}")
+        target.rename(old)
+    try:
+        staging.rename(target)
+    except OSError:
+        if old is not None:
+            old.rename(target)
+        raise
+    if old is None:
+        return
+    if backup_name:
+        keep = STATE_DIR / "backups" / "dirs" / backup_name
+        try:
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            if keep.exists():
+                shutil.rmtree(keep)
+            shutil.move(str(old), keep)
+            return
+        except OSError as exc:
+            print(f"Backup de {target} adiado: {exc}", file=sys.stderr)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def copy_directory_atomically(source: Path, target: Path, backup_name: str | None = None) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{target.name}.vesper-new-", dir=target.parent))
+    try:
+        staging.rmdir()
+        shutil.copytree(source, staging, symlinks=True)
+        swap_directory(staging, target, backup_name)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
 def theme_feed_install(payload: dict) -> dict:
     """Baixa e instala um tema curado, verificando sempre a compatibilidade.
 
@@ -1754,18 +1856,20 @@ def theme_feed_install(payload: dict) -> dict:
     # -- baixa e extrai ------------------------------------------------------
     tmp = tempfile.TemporaryDirectory(prefix=f"{APP_ID}-theme-")
     try:
-        archive_path = Path(tmp.name) / archive_name
+        archive_path = Path(tmp.name) / Path(archive_name).name
         req = urllib.request.Request(archive_url, headers={"User-Agent": APP_ID})
-        with urllib.request.urlopen(req, timeout=120) as response, archive_path.open("wb") as target:
-            shutil.copyfileobj(response, target)
+        with urllib.request.urlopen(req, timeout=60) as response, archive_path.open("xb") as target:
+            while chunk := response.read(1024 * 1024):
+                if target.tell() + len(chunk) > packages.MAX_UPLOAD:
+                    raise AppError("O pacote ultrapassa 128 MB.", 413)
+                target.write(chunk)
         extract_dir = Path(tmp.name) / "extracted"
         extract_dir.mkdir()
-        if archive_name.endswith(".zip"):
-            with zipfile.ZipFile(archive_path) as bundle:
-                bundle.extractall(extract_dir)
-        else:
-            with tarfile.open(archive_path, "r:xz") as bundle:
-                bundle.extractall(extract_dir, filter="data")
+        try:
+            # Mesmos limites do catálogo: tamanho, entradas, caminhos e links.
+            packages.unpack(archive_path, extract_dir)
+        except (ValueError, zipfile.BadZipFile, tarfile.TarError) as exc:
+            raise AppError(f"Pacote de “{item['name']}” recusado: {exc}", 502)
 
         # -- localiza os diretórios de tema/ícone ---------------------------
         install_root = str(item.get("install_root") or "themes")
@@ -1782,9 +1886,11 @@ def theme_feed_install(payload: dict) -> dict:
                     if theme_dir != extract_dir and theme_dir not in found:
                         found.append(theme_dir)
         if item.get("source_subdir"):
-            wanted = extract_dir / source_tag / item["source_subdir"]
-            if wanted.is_dir():
-                found = [wanted]
+            # O GitHub nomeia a pasta raiz como "<repo>-<tag sem v>".
+            wanted = [path / item["source_subdir"] for path in extract_dir.iterdir()
+                      if path.is_dir() and (path / item["source_subdir"]).is_dir()]
+            if wanted:
+                found = wanted[:1]
         if not found:
             raise AppError(
                 f"O pacote de “{item['name']}” não contém um tema/ícone válido.",
@@ -1831,26 +1937,21 @@ def theme_feed_install(payload: dict) -> dict:
                 409,
             )
 
-        # -- instala (backup do anterior, substitui, limpa) ------------------
+        # -- instala: troca atômica; a versão anterior vai para os backups ----
         target_root = HOME / (".icons" if install_root == "icons" else ".themes")
         target_root.mkdir(parents=True, exist_ok=True)
         installed_names: list[str] = []
-        for theme_dir in found:
-            destination = target_root / theme_dir.name
-            backup = destination.with_name(destination.name + ".previous")
-            if backup.exists():
-                shutil.rmtree(backup)
-            if destination.exists():
-                destination.rename(backup)
-            try:
-                shutil.copytree(theme_dir, destination)
-            except OSError:
-                if backup.exists():
-                    backup.rename(destination)
-                raise AppError(f"Falha ao instalar “{theme_dir.name}”.", 500)
-            if backup.exists():
-                shutil.rmtree(backup)
-            installed_names.append(theme_dir.name)
+        with MUTATION_LOCK:
+            for theme_dir in found:
+                if not packages.valid_name(theme_dir.name):
+                    raise AppError(f"Nome de tema inválido: {theme_dir.name}.", 502)
+                destination = target_root / theme_dir.name
+                try:
+                    copy_directory_atomically(
+                        theme_dir, destination, f"{install_root}-{theme_dir.name}")
+                except OSError:
+                    raise AppError(f"Falha ao instalar “{theme_dir.name}”.", 500)
+                installed_names.append(theme_dir.name)
     finally:
         tmp.cleanup()
 
@@ -2036,10 +2137,8 @@ def blurmy_install_extension(seed_preset: bool = True) -> dict:
     try:
         if BLURMY_DIR.is_symlink() or BLURMY_DIR.is_file():
             BLURMY_DIR.unlink()
-        elif BLURMY_DIR.exists():
-            shutil.rmtree(BLURMY_DIR)
-        BLURMY_DIR.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(BLURMY_BUNDLE_DIR, BLURMY_DIR)
+        # Uma cópia existente (talvez editada pelo usuário) vai para os backups.
+        copy_directory_atomically(BLURMY_BUNDLE_DIR, BLURMY_DIR, f"extension-{BLURMY_UUID}")
         info["installed"] = True
     except OSError:
         return info
@@ -2049,8 +2148,13 @@ def blurmy_install_extension(seed_preset: bool = True) -> dict:
 
 
 def blurmy_ensure_installed() -> None:
-    """Instala o clone embutido se ainda não houver cópia do usuário."""
-    if blurmy_bundled() and not blurmy_user_installed():
+    """Instala o clone embutido só quando não há nenhuma cópia da extensão.
+
+    Se a distro já traz o Blur my Shell, a cópia do sistema é respeitada (uma
+    cópia do usuário teria prioridade e pararia de receber atualizações); a
+    instalação do clone fica disponível como ação explícita na interface.
+    """
+    if blurmy_bundled() and not blurmy_user_installed() and not blurmy_system_installed():
         blurmy_install_extension(seed_preset=True)
 
 
@@ -2067,6 +2171,16 @@ def blurmy_command() -> list[str]:
 
 def blurmy_areas() -> dict:
     areas = {}
+    res = run_cmd([*blurmy_command(), "list-recursively", BLUR_SCHEMA], check=False)
+    if res.returncode == 0:
+        for line in res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[1] == "blur" and parts[2] in ("true", "false"):
+                area = parts[0].removeprefix(BLUR_SCHEMA + ".")
+                if area in BLUR_AREAS:
+                    areas[area] = parts[2] == "true"
+        if areas:
+            return areas
     for area in BLUR_AREAS:
         result = run_cmd([*blurmy_command(), "get", f"{BLUR_SCHEMA}.{area}", "blur"], check=False)
         if result.returncode == 0 and result.stdout.strip() in ("true", "false"):
@@ -2593,6 +2707,11 @@ def startup_apps_remove(payload: dict) -> dict:
 
 
 def build_state() -> dict:
+    with gsettings_snapshot():
+        return _build_state()
+
+
+def _build_state() -> dict:
     installed = UNINSTALLER.is_file()
     return {
         "app": {
@@ -2893,6 +3012,7 @@ def gdm_install() -> dict:
                 [pkexec, "/bin/sh", "-c", script, "vesper-gdm",
                  str(GDM_POSTER), str(GDM_SYSTEM_POSTER), str(snippet), str(GDM_INSTALLED_SNIPPET)],
                 capture_output=True, text=True, timeout=180, check=False,
+                env=external_env(),
             )
     except subprocess.TimeoutExpired as exc:
         raise AppError("Tempo esgotado na autorização do administrador.", 504) from exc
@@ -3016,13 +3136,14 @@ def apply_theme(payload: dict) -> dict:
         "icon_theme",
         "cursor_theme",
     ]
+    user_theme_failed = False
     for field in order:
         if field not in updates:
             continue
         value = updates[field]
         if field == "shell_theme":
             if value:
-                ensure_user_theme_enabled()
+                user_theme_failed = not ensure_user_theme_enabled()
                 gsettings_set_string("org.gnome.shell.extensions.user-theme", "name", value)
             elif user_theme_schema_available():
                 gsettings_set_string("org.gnome.shell.extensions.user-theme", "name", "")
@@ -3036,6 +3157,9 @@ def apply_theme(payload: dict) -> dict:
 
     message = "Tema aplicado."
     extras: list[str] = []
+    if updates.get("shell_theme") and user_theme_failed:
+        message = "Tema gravado, mas a extensão User Themes não pôde ser ativada."
+        extras.append("Ative “User Themes” no app Extensões para o Shell usar o tema.")
     if auto_gtk:
         extras.append(f"O tema {auto_gtk} também foi aplicado ao GTK 3/4.")
     if layer_info:
@@ -3368,10 +3492,9 @@ def livecore_install_extension() -> bool:
     if DRY_RUN or not LIVECORE_BUNDLE_DIR.is_dir() or not (LIVECORE_BUNDLE_DIR / "metadata.json").is_file():
         return False
     try:
-        if HANABI_DIR.exists():
-            shutil.rmtree(HANABI_DIR)
-        HANABI_DIR.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(LIVECORE_BUNDLE_DIR, HANABI_DIR)
+        if HANABI_DIR.is_symlink():
+            return False
+        copy_directory_atomically(LIVECORE_BUNDLE_DIR, HANABI_DIR, f"extension-{HANABI_UUID}")
         schema_src = LIVECORE_BUNDLE_DIR / f"{HANABI_SCHEMA}.gschema.xml"
         if schema_src.is_file():
             USER_SCHEMAS_DIR.mkdir(parents=True, exist_ok=True)
@@ -3391,6 +3514,7 @@ LIVECORE_PREVIOUS = {
     "5d45d5947789e66f96a330d4d0672715067ab1e913be5cd868210c69437bbfdc",
     "5326727fb8d427141fb06245d1eac369ac6090138051a6d5a9a258027d08314e",
     "b85d90017e53d917a4eab1e27dc7b1e24d1de6f32f71782da64de56a869e76e8",
+    "400b231e27da6ebb8e8deaded868d56f1d767f5e817f9c24c92da7b21485f9c1",  # v0.2.16
 }
 
 
@@ -3440,6 +3564,18 @@ _LOADED_CACHE: dict[str, object] = {"at": 0.0, "value": False}
 _LOADED_CACHE_TTL = 15.0
 
 
+def extension_info_failed(info: str) -> bool:
+    """`gnome-extensions info` retorna 0 mesmo com a extensão em ERROR.
+
+    A linha de estado é traduzida ("State:", "Estado:"...), mas o valor não.
+    """
+    for line in (info or "").splitlines():
+        _, sep, value = line.partition(":")
+        if sep and value.strip().upper().replace(" ", "_") in {"ERROR", "OUT_OF_DATE"}:
+            return True
+    return False
+
+
 def hanabi_loaded_by_shell(force: bool = False) -> bool:
     """O Shell em execução já carregou a extensão? (Wayland exige relogin.)
 
@@ -3455,7 +3591,8 @@ def hanabi_loaded_by_shell(force: bool = False) -> bool:
     now = time.monotonic()
     if not force and now - float(_LOADED_CACHE["at"]) < _LOADED_CACHE_TTL:
         return bool(_LOADED_CACHE["value"])
-    value = run_cmd(["gnome-extensions", "info", HANABI_UUID], check=False).returncode == 0
+    result = run_cmd(["gnome-extensions", "info", HANABI_UUID], check=False)
+    value = result.returncode == 0 and not extension_info_failed(result.stdout)
     _LOADED_CACHE["at"] = now
     _LOADED_CACHE["value"] = value
     return value
@@ -4009,9 +4146,16 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
             continue
         if now - last_repair < WATCHDOG_COOLDOWN:
             continue
+        # Nunca concorre com uma ação do usuário: se houver uma em andamento,
+        # tenta de novo no próximo ciclo. Dentro do lock, confirma que o vídeo
+        # continua ativo (o usuário pode tê-lo desligado nesse meio-tempo).
+        if not MUTATION_LOCK.acquire(blocking=False):
+            continue
         last_repair = now
         bad_checks = 0
         try:
+            if HANABI_UUID not in shell_enabled_extensions():
+                continue
             recovered = hanabi_restart_renderer(force=True)
             if recovered:
                 last_signature = ""
@@ -4021,24 +4165,8 @@ def live_watchdog_loop(stop_event: threading.Event) -> None:
             )
         except Exception as exc:
             print(f"[watchdog] falha ao recuperar renderer: {exc}", flush=True)
-
-
-def hanabi_reload_backgrounds() -> None:
-    """Solicita ao Shell recriar os backgrounds quando o Eval estiver habilitado."""
-    if DRY_RUN:
-        return
-    try:
-        run_cmd(
-            [
-                "gdbus", "call", "--session", "--dest=org.gnome.Shell",
-                "--object-path=/org/gnome/Shell", "--method=org.gnome.Shell.Eval",
-                "global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => { Main.layoutManager._updateBackgrounds(); return GLib.SOURCE_REMOVE; });",
-            ],
-            check=False,
-            timeout=5,
-        )
-    except Exception:
-        pass
+        finally:
+            MUTATION_LOCK.release()
 
 
 def hanabi_restart_renderer(force: bool = False) -> bool:
@@ -4117,8 +4245,10 @@ def apply_live_wallpaper(payload: dict) -> dict:
                 "que já exista na sua pasta de imagens."
             )
         livecore_ensure_installed()
+        previous_video = gsettings_get_string(HANABI_SCHEMA, "video-path")
+        was_enabled = HANABI_UUID in shell_enabled_extensions()
         gsettings_set_string(HANABI_SCHEMA, "video-path", str(video))
-        if HANABI_UUID not in shell_enabled_extensions():
+        if not was_enabled:
             run_cmd(["gnome-extensions", "enable", HANABI_UUID])
         if UPSTREAM_HANABI_UUID in shell_enabled_extensions():
             run_cmd(["gnome-extensions", "disable", UPSTREAM_HANABI_UUID], check=False)
@@ -4126,9 +4256,14 @@ def apply_live_wallpaper(payload: dict) -> dict:
         # espera o renderer ficar de pé e, se não ficar, recria uma vez.
         if not hanabi_wait_for_renderer(timeout=6.0):
             if not hanabi_restart_renderer(force=True):
+                # Não deixa o sistema pela metade: volta ao estado anterior.
+                if previous_video:
+                    gsettings_set_string(HANABI_SCHEMA, "video-path", previous_video)
+                if not was_enabled:
+                    run_cmd(["gnome-extensions", "disable", HANABI_UUID], check=False)
                 raise AppError(
                     "O GNOME não confirmou a reprodução do vídeo após a recuperação. "
-                    "A ativação não foi concluída. Verifique os logs do renderer "
+                    "A ativação foi desfeita. Verifique os logs do renderer "
                     "no journal do usuário e os plugins GStreamer do sistema.",
                     503,
                 )
@@ -4419,6 +4554,8 @@ def json_bytes(data: object) -> bytes:
 class StudioHandler(BaseHTTPRequestHandler):
     server_version = f"{APP_ID}/{VERSION}"
     protocol_version = "HTTP/1.1"
+    # Conexões ociosas ou lentas não prendem uma thread para sempre.
+    timeout = 60
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
         sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), fmt % args))
@@ -4452,6 +4589,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not self._host_allowed():
             self._send_json({"ok": False, "error": "Host não permitido."}, 403)
             return False
+        if (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+            self._send_json({"ok": False, "error": "Origem não permitida."}, 403)
+            return False
         return True
 
     def _check_post(self) -> bool:
@@ -4479,6 +4619,13 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        # Nada deste servidor pode ser embutido por páginas de outra origem
+        # (as miniaturas mostram arquivos da pasta pessoal).
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if status >= 400:
+            # Em erros o corpo da requisição pode não ter sido lido.
+            self.close_connection = True
+            self.send_header("Connection", "close")
         if extra_headers:
             for key, value in extra_headers.items():
                 self.send_header(key, value)
@@ -4705,6 +4852,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = install_package(name, lambda path: packages.download(payload.get("id"), name, path))
                 self._send_json({"ok": True, **result})
                 return
+            if route == "/api/theme-feed/install":
+                # O download roda fora do lock global; a troca final o adquire.
+                self._send_json({"ok": True, **theme_feed_install(payload)})
+                return
             with MUTATION_LOCK:
                 if route == "/api/catalog/remove":
                     result = remove_package(payload.get("path"))
@@ -4737,8 +4888,6 @@ class StudioHandler(BaseHTTPRequestHandler):
                     result = import_wallpaper_folder(payload)
                 elif route == "/api/live-wallpaper":
                     result = apply_live_wallpaper(payload)
-                elif route == "/api/theme-feed/install":
-                    result = theme_feed_install(payload)
                 elif route == "/api/authorial-themes/generate":
                     result = authorial_generate(payload)
                 elif route == "/api/authorial-themes/apply":
