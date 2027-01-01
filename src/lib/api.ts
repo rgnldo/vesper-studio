@@ -52,15 +52,15 @@ export async function api<T = Record<string, any>>(
 }
 
 export function imageUrl(path: string, version?: string | number): string {
-  return `/api/image?path=${encodeURIComponent(path)}&v=${version ?? 0}`;
+  return `/api/image?path=${encodeURIComponent(path)}&v=${version || 0}`;
 }
 
 export function thumbUrl(path: string, version?: string | number): string {
-  return `/api/thumb?path=${encodeURIComponent(path)}&v=${version ?? 0}`;
+  return `/api/thumb?path=${encodeURIComponent(path)}&v=${version || 0}`;
 }
 
 export function videoThumbUrl(path: string, version?: string | number): string {
-  return `/api/video-thumb?path=${encodeURIComponent(path)}&v=${version ?? 0}`;
+  return `/api/video-thumb?path=${encodeURIComponent(path)}&v=${version || 0}`;
 }
 
 export function authorialPreviewUrl(id: string): string {

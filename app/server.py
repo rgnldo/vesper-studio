@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.8"
+VERSION = "0.2.9"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2723,7 +2723,7 @@ def configure_login(key, value):
             escaped = escaped.replace(char, '\\' + char)
         escaped = escaped.replace('\\', '\\\\')
         write(desktop, "[Desktop Entry]\nType=Application\nName=Vesper Rotation\n"
-              f'Exec=gjs "{escaped}"\nOnlyShowIn=GNOME;\nNoDisplay=true\n')
+              f'Exec=sh -c "gjs \\"{escaped}\\"; sleep 2"\nOnlyShowIn=GNOME;\nNoDisplay=true\n')
     else:
         desktop.unlink(missing_ok=True)
     write(root / "login.json", json.dumps(config, ensure_ascii=False))
@@ -3264,7 +3264,10 @@ def live_wallpaper_state() -> dict:
     loaded = hanabi_loaded_by_shell()
     available = installed and hanabi_schema_available()
     enabled = installed and loaded and HANABI_UUID in shell_enabled_extensions()
-    video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
+    raw_video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
+    video_file = safe_video_file(raw_video_path) if raw_video_path else None
+    video_missing = bool(raw_video_path) and video_file is None
+    video_path = str(video_file) if video_file is not None else ""
     active = enabled and bool(video_path)
     playing = hanabi_renderer_playing() if active else None
     renderer_pids = hanabi_renderer_pids() if enabled else []
@@ -3288,6 +3291,7 @@ def live_wallpaper_state() -> dict:
             "video_path": video_path,
             "video_version": media_version(video_path),
             "video_name": Path(video_path).name if video_path else "",
+            "video_missing": video_missing,
             "mute": gsettings_get_bool(HANABI_SCHEMA, "mute") if available else False,
             "volume": gsettings_get_int(HANABI_SCHEMA, "volume") if available else 50,
             "content_fit": gsettings_get_int(HANABI_SCHEMA, "content-fit") if available else 1,
@@ -3370,7 +3374,11 @@ def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
     enabled = installed and loaded and HANABI_UUID in (
         enabled_extensions if enabled_extensions is not None else shell_enabled_extensions()
     )
-    video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
+    raw_video_path = gsettings_get_string(HANABI_SCHEMA, "video-path") if available else ""
+    # Caminho apagado/renomeado não pode manter o watchdog reiniciando um
+    # renderer que sempre falha ao abrir o arquivo.
+    video_file = safe_video_file(raw_video_path) if raw_video_path else None
+    video_path = str(video_file) if video_file is not None else ""
     active = enabled and bool(video_path)
     pids = hanabi_renderer_pids() if enabled else []
     if not installed:
@@ -3396,6 +3404,7 @@ def hanabi_renderer_health(*, enabled_extensions=None) -> dict:
         "renderer_processes": len(pids),
         "renderer_needs_restart": len(pids) > 1,
         "renderer_signature": ",".join(str(pid) for pid in pids),
+        "video_missing": bool(raw_video_path) and not video_path,
     }
 
 
@@ -4248,6 +4257,12 @@ def main() -> int:
 
     # Garante o clone embutido do Blur my Shell (com preset da configuração atual).
     blurmy_ensure_installed()
+
+    # Atualiza o auxiliar de rotação por login (Exec com espera para o escopo
+    # do systemd do GNOME) sem alterar as preferências salvas.
+    existing_login = login_rotation()
+    for key in list(existing_login):
+        configure_login(key, existing_login.get(key))
 
     watchdog_stop = threading.Event()
     threading.Thread(

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.9
+
+- Correções a partir dos logs reais:
+  - Rotação automática: a lista de imagens voltou a ser exibida, com marcação
+    “Ausente” e botão Remover; salvar não falha mais por imagens apagadas do
+    XML. Também permite substituir a lista pelas imagens da biblioteca atual.
+  - Papel de parede vivo: vídeo atual apagado/renomeado deixa de manter o
+    estado ativo, não gera requisições 404 de miniatura no GDM nem reinícios
+    do renderer pelo watchdog; a interface avisa e permite escolher outro.
+  - GDM: prévia de vídeo não envia mais `v=` vazio.
+  - Autostart da rotação: o `Exec` mantém o processo vivo por 2 s para o
+    escopo do systemd do GNOME registrar sem erro; o arquivo é atualizado ao
+    abrir o Vesper sem alterar as preferências salvas.
+
 ## 0.2.8
 
 - Revisão geral de fluxos, UX e layout:

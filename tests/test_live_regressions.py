@@ -84,6 +84,22 @@ class LiveRegressionTests(unittest.TestCase):
         self.assertFalse(result["active"])
         self.assertEqual(result["renderer_processes"], 0)
 
+    def test_missing_current_video_is_inactive_and_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = str(Path(tmp) / "apagado.mp4")
+            with patch.object(server, "gsettings_get_string",
+                              side_effect=lambda schema, key: missing if key == "video-path" else ""), \
+                 patch.object(server, "hanabi_loaded_by_shell", return_value=True), \
+                 patch.object(server, "shell_enabled_extensions", return_value=[server.HANABI_UUID]):
+                state = server.live_wallpaper_state()
+                health = server.hanabi_renderer_health()
+        self.assertFalse(state["active"])
+        self.assertEqual(state["current"]["video_path"], "")
+        self.assertTrue(state["current"]["video_missing"])
+        self.assertFalse(health["active"])
+        self.assertTrue(health["video_missing"])
+        self.assertEqual(health["status"], "inactive")
+
     def test_apply_requires_relogin_without_writing_video_or_enabling(self):
         with self.assertRaises(server.AppError) as error:
             server.apply_live_wallpaper({"action": "apply", "video_path": "/unused.mp4"})

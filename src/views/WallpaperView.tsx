@@ -134,6 +134,17 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
 
   const singleActive = current.kind === "single" && !current.is_rotation_active;
   const rotationItems: Json[] = rotation.items ?? [];
+  const rotationKey = [
+    String(rotation.path ?? ""),
+    String(rotation.modified ?? ""),
+    ...rotationItems.map((item) => `${String(item.file)}:${String(item.exists)}`),
+  ].join("|");
+  const [rotationDraft, setRotationDraft] = useState<Json[]>(() => rotationItems);
+  useEffect(() => {
+    setRotationDraft(rotation.items ?? []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rotationKey]);
+  const rotationMissing = rotationDraft.filter((item) => item.exists === false).length;
 
   const libraryFolders = Array.from(new Set(library.map((item) => String(item.folder ?? "")).filter(Boolean)));
   const selectedLibraryFolder = libraryFolders.includes(libraryFolder) ? libraryFolder : "__all__";
@@ -181,12 +192,16 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
   };
 
   const saveRotation = () => {
-    if (!rotationItems.length) {
+    if (!rotationDraft.length) {
       toast(
-        "Nenhuma imagem encontrada. Configure a pasta estática na Biblioteca abaixo.",
+        "Nenhuma imagem encontrada. Use as imagens da biblioteca ou configure a pasta de imagens.",
         "error",
         7000,
       );
+      return;
+    }
+    if (rotationMissing > 0) {
+      toast("Remova as imagens ausentes da rotação antes de salvar.", "error", 6000);
       return;
     }
     void run(
@@ -195,7 +210,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         api("/api/wallpaper/rotation", {
           method: "POST",
           body: {
-            items: rotationItems.map((item) => ({ file: item.file })),
+            items: rotationDraft.map((item) => ({ file: item.file })),
             login: frequency === "login",
             duration: minutesToSeconds(minutes),
             transition: Number(transition) || 0,
@@ -506,13 +521,77 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         wide
         title="Rotação automática"
         subtitle="Defina quando trocar as imagens da pasta selecionada."
-        aside={<Pill tone={rotation.active ? "ok" : "subtle"}>{rotationItems.length} imagens</Pill>}
+        aside={<Pill tone={rotation.active ? "ok" : "subtle"}>{rotationDraft.length} imagens</Pill>}
       >
         <div className="grid gap-4">
           <Note>
             {rotation.path ? shortHome(String(rotation.path)) : "Configure a pasta de imagens na Biblioteca."}
           </Note>
           {rotation.error && <Note tone="warn">{String(rotation.error)}</Note>}
+          <div className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium tracking-wide text-slate-400 uppercase">
+                Imagens na rotação ({rotationDraft.length})
+              </span>
+              <Button
+                disabled={library.length === 0}
+                onClick={() =>
+                  setRotationDraft(
+                    library.map((item) => ({
+                      file: item.path,
+                      duration: 1800,
+                      exists: true,
+                    })),
+                  )
+                }
+                className="px-2.5 py-1.5 text-xs"
+              >
+                Usar imagens da biblioteca
+              </Button>
+            </div>
+            {rotationDraft.length === 0 ? (
+              <Note>Nenhuma imagem na rotação. Use as imagens da biblioteca atual.</Note>
+            ) : (
+              <ul className="grid max-h-44 gap-1 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-2">
+                {rotationDraft.map((item, index) => {
+                  const missing = item.exists === false;
+                  const name = basename(String(item.file));
+                  return (
+                    <li
+                      key={`${String(item.file)}-${index}`}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-900/70"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={"h-1.5 w-1.5 shrink-0 rounded-full " + (missing ? "bg-rose-400" : "bg-emerald-400")}
+                      />
+                      <span
+                        className={"min-w-0 flex-1 truncate " + (missing ? "text-rose-300" : "text-slate-300")}
+                        title={String(item.file)}
+                      >
+                        {name}
+                      </span>
+                      {missing && <Pill tone="danger">Ausente</Pill>}
+                      <Button
+                        onClick={() =>
+                          setRotationDraft((items) => items.filter((_, i) => i !== index))
+                        }
+                        className="px-2 py-1 text-[11px]"
+                        aria-label={`Remover ${name} da rotação`}
+                      >
+                        Remover
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {rotationMissing > 0 && (
+              <Note tone="warn">
+                {rotationMissing} imagem(ns) não existe(m) mais. Remova-a(s) para salvar a rotação.
+              </Note>
+            )}
+          </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Frequência">
               <Select value={frequency} onChange={(event) => setFrequency(event.target.value)}>
@@ -645,6 +724,12 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                   ? `Extensão ativa · renderer ${extension.renderer_processes ?? 0} processo(s)`
                   : "Extensão instalada, mas desabilitada."}
           </Note>
+          {liveCurrent.video_missing && (
+            <Note tone="warn">
+              O vídeo selecionado não existe mais. Escolha outro na biblioteca abaixo e ative o
+              papel de parede vivo.
+            </Note>
+          )}
           {liveCurrent.video_name && (
             <Note>
               Vídeo atual: <strong className="text-slate-300">{String(liveCurrent.video_name)}</strong>
