@@ -57,6 +57,13 @@ class SwapDirectoryTests(unittest.TestCase):
 
 
 class AuthorialMarkerTests(unittest.TestCase):
+    def setUp(self):
+        # O CI não tem GNOME Shell: usa um CSS mínimo no lugar do gresource.
+        stock = patch.object(authorial_themes, "stock_shell_css",
+                             return_value="#panel { background-color: #000000; }\n")
+        stock.start()
+        self.addCleanup(stock.stop)
+
     def test_does_not_replace_foreign_theme(self):
         theme_id = authorial_themes.catalog_state()[0]["id"]
         with tempfile.TemporaryDirectory() as tmp:
