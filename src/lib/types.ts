@@ -14,7 +14,7 @@ export interface AppState {
   startup?: Json;
 }
 
-export type TabId = "themes" | "wallpaper" | "about";
+export type TabId = "themes" | "catalog" | "wallpaper" | "settings" | "about";
 
 export type ToastKind = "success" | "error";
 

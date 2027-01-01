@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card, Check, Field, Note, Pill, Select, TextInput } from "../components/ui";
+import { Button, Card, Check, Field, Note, PageHeader, Pill, Select, TextInput } from "../components/ui";
 import { api } from "../lib/api";
 import type { AppState, Json, ToastKind } from "../lib/types";
 
@@ -192,12 +192,12 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
   };
 
   return (
-    <>
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      <PageHeader title="Ajustes" description="Personalize as janelas, a leitura e os aplicativos que abrem ao entrar no GNOME." />
       <Card
         wide
-        title="Ajustes do GNOME (estilo GNOME Tweaks)"
-        subtitle="Funções do GNOME Tweaks assumidas pelo Vesper: botões da barra de título, escala de texto e indicadores da barra superior."
-        aside={<Pill>gsettings</Pill>}
+        title="Janelas e barra superior"
+        aside={<Pill>Aplicação imediata</Pill>}
       >
         <div className="grid gap-5 md:grid-cols-3">
           <div>
@@ -227,6 +227,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
             </span>
             <input
               type="range"
+              aria-label="Escala de texto"
               min={0.8}
               max={2}
               step={0.05}
@@ -274,8 +275,8 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
       <Card
         wide
         title="Fontes"
-        subtitle="Fontes do sistema e renderização (GNOME Tweaks › Fontes). Aplicadas em todo o sistema."
-        aside={<Pill>fontconfig · gsettings</Pill>}
+        subtitle="Informe a família e o tamanho, por exemplo: Adwaita Sans 11."
+        aside={fontsDirty && <Pill tone="warn">Alterações pendentes</Pill>}
       >
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -321,10 +322,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
             <Button variant="primary" onClick={saveFonts} disabled={!fontsDirty || pending === "fonts"}>
               {pending === "fonts" ? "Salvando…" : "Salvar fontes"}
             </Button>
-            <Note>
-              Formato: Família tamanho (ex.: Cantarell 11). A escala de texto fica em Ajustes do
-              GNOME.
-            </Note>
+            <Button disabled={!fontsDirty || pending === "fonts"} onClick={() => setFonts(fontsFromDt)}>Descartar</Button>
           </div>
         </div>
       </Card>
@@ -332,18 +330,18 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
       <Card
         wide
         title="Inicialização automática"
-        subtitle="Aplicativos que iniciam junto com a sessão (GNOME Tweaks › Aplicativos de inicialização)."
-        aside={<Pill>{startupItems.length} na inicialização</Pill>}
+        subtitle="Escolha quais aplicativos abrir ao entrar no GNOME."
+        aside={<Pill>{startupItems.filter((item) => item.enabled).length} de {startupItems.length} ativos</Pill>}
       >
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="grid content-start gap-3">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-3">
             <span className="block text-xs font-medium tracking-wide text-slate-400 uppercase">
               Iniciar com a sessão
             </span>
             {startupItems.length === 0 ? (
               <Note>Nenhum aplicativo inicia automaticamente com a sessão.</Note>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex min-w-0 flex-col gap-2">
                 {startupItems.map((item) => {
                   const id = String(item.id);
                   const name = String(item.name ?? id);
@@ -351,9 +349,9 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                   return (
                     <li
                       key={id}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-3"
+                      className="grid min-w-0 grid-cols-1 items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto]"
                     >
-                      <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-100" title={name}>
                           {name}
                         </p>
@@ -363,7 +361,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                           </p>
                         )}
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
                         <Check
                           checked={Boolean(item.enabled)}
                           onChange={(value) =>
@@ -404,7 +402,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
             )}
           </div>
 
-          <div className="grid content-start gap-4 rounded-xl border border-slate-800/70 bg-slate-950/30 p-4">
+          <div className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-slate-800/70 bg-slate-950/30 p-4">
             <span className="block text-xs font-medium tracking-wide text-slate-400 uppercase">
               Adicionar à inicialização
             </span>
@@ -471,6 +469,6 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
           </div>
         </div>
       </Card>
-    </>
+    </div>
   );
 }

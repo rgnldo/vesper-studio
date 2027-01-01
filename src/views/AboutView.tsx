@@ -35,7 +35,7 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
   };
 
   return (
-    <div className="grid gap-5 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
       <PageHeader
         title="Sobre o Vesper"
         description="Versão, recursos, créditos, privacidade e remoção da instalação."
@@ -57,7 +57,7 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
             </span>
           </span>
         }
-        subtitle="Estúdio local de aparência para GNOME / Bluefin. Nada sai da máquina: o servidor escuta apenas em loopback."
+        subtitle="Estúdio de aparência para GNOME e Bluefin. O servidor aceita apenas conexões locais."
         aside={<Pill>GNOME · Bluefin</Pill>}
       >
         <ul className="grid grid-cols-1 gap-2 text-sm text-slate-300 sm:grid-cols-2">
@@ -97,6 +97,9 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
           <code className="rounded bg-slate-950/70 px-2 py-1">~/.config/vesper-studio</code>
           <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/share/vesper-studio</code>
           <code className="rounded bg-slate-950/70 px-2 py-1">~/.local/state/vesper-studio</code>
+          <Note>
+            O catálogo acessa o GitHub para baixar temas e ícones.
+          </Note>
           <Note>
             Temas autorais gerados em ~/.local/share/themes; presets e backups em ~/.local/state.
           </Note>

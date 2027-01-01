@@ -23,12 +23,12 @@ export function Card({
   return (
     <section
       className={clsx(
-        "rounded-2xl border border-slate-800/80 bg-slate-900/60 p-5 shadow-lg shadow-black/20 backdrop-blur sm:p-6",
+        "min-w-0 rounded-2xl border border-slate-800 bg-slate-900/65 p-4 shadow-lg shadow-black/10 sm:p-5",
         wide && "md:col-span-2",
       )}
     >
       {(title || aside) && (
-        <header className="mb-5 flex items-start justify-between gap-3">
+        <header className="mb-4 flex flex-col items-start justify-between gap-2 sm:flex-row sm:gap-3">
           <div className="min-w-0 flex-1">
             {title && <h2 className="text-base font-semibold text-slate-100">{title}</h2>}
             {subtitle && (
@@ -135,7 +135,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className="mb-1.5 block text-xs font-medium tracking-wide text-slate-400 uppercase">
         {label}
       </span>

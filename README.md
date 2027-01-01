@@ -81,7 +81,11 @@ dados para o servidor não depender da montagem temporária do AppImage.
 
 ### Temas autorais Vesper e Blur my Shell
 
-Na aba **Temas**, a seção **Temas autorais Vesper** gera e aplica paletas
+Em **Aparência → Tema do Shell**, clique em uma miniatura e confirme em
+**Aplicar alterações**. As prévias são ilustrativas. Temas externos sem
+paleta no catálogo usam uma ilustração genérica.
+
+Na aba **Catálogo**, a seção **Temas autorais Vesper** gera e aplica paletas
 próprias (Nord, Catppuccin Mocha, Catppuccin Latte e Liquid Glass): o CSS do
 GNOME Shell é recolorido a partir do tema padrão instalado (cobertura total
 das classes) e a camada GTK 4/libadwaita usa `@define-color` e variáveis do

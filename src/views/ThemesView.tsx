@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Check } from "lucide-react";
 import { Button, Card, Field, Note, PageHeader, Pill, Select } from "../components/ui";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
-import { GnomeTweaks } from "./GnomeTweaks";
 
 type ShowToast = (text: string, kind?: ToastKind, duration?: number) => void;
 
@@ -29,10 +29,12 @@ function draftFromState(state: AppState): ThemeDraft {
 }
 
 export function ThemesView({
+  catalog,
   state,
   onState,
   toast,
 }: {
+  catalog: boolean;
   state: AppState;
   onState: (state: AppState) => void;
   toast: ShowToast;
@@ -40,29 +42,21 @@ export function ThemesView({
   const { theme } = state;
   const options = theme.options as Json;
   const current = theme.current as Record<string, string>;
-  const [draft, setDraft] = useState<ThemeDraft>(() => draftFromState(state));
+  const [edits, setEdits] = useState<Partial<ThemeDraft>>({});
+  const draft = { ...draftFromState(state), ...edits };
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState("");
 
-  const dirty = Object.keys(themeDiff(current, draft)).length > 0;
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
-  const previousCurrentRef = useRef(current);
-
-  // Ressincroniza o rascunho quando o sistema muda por fora (tema autoral,
-  // reset, etc.) e o rascunho não tinha edições em relação ao estado anterior.
-  // Sem isso o rascunho antigo marcava "alterações pendentes" e "Aplicar
-  // alterações" revertia o tema recém-aplicado.
-  useEffect(() => {
-    const previous = previousCurrentRef.current;
-    previousCurrentRef.current = current;
-    const untouched = Object.keys(themeDiff(previous, draftRef.current)).length === 0;
-    if (untouched) setDraft(draftFromState(state));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme.current, state]);
-
-  const setField = (field: keyof ThemeDraft, value: string) =>
-    setDraft((prev) => ({ ...prev, [field]: value }));
+  const dirty = Object.keys(themeDiff(current, edits)).length > 0;
+  const locked = busy || Boolean(pending);
+  const setField = (field: keyof ThemeDraft, value: string) => {
+    if (locked) return;
+    setEdits((prev) => {
+      const next = { ...prev, [field]: value };
+      if (value === current[field]) delete next[field];
+      return next;
+    });
+  };
 
   const run = async (
     key: string,
@@ -84,10 +78,10 @@ export function ThemesView({
       setPending("");
     }
   };
-  const adoptState = (next: AppState) => setDraft(draftFromState(next));
+  const discard = () => setEdits({});
 
   const applyDraft = async () => {
-    const payload = themeDiff(current, draft);
+    const payload = themeDiff(current, edits);
     if (!Object.keys(payload).length) {
       toast("Nada para aplicar: o rascunho já está igual ao sistema.", "success", 4000);
       return;
@@ -98,7 +92,10 @@ export function ThemesView({
         method: "POST",
         body: payload,
       });
-      if (result.state) onState(result.state);
+      if (result.state) {
+        onState(result.state);
+        discard();
+      }
       toast(result.message || "Tema aplicado.", "success", 9000);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Falha ao aplicar o tema.", "error", 9000);
@@ -107,19 +104,21 @@ export function ThemesView({
     }
   };
 
-  const resetAll = () =>
-    run(
+  const resetAll = () => {
+    if (!window.confirm("Restaurar os temas, ícones, cursor e cores do Bluefin? As edições de aparência serão descartadas.")) return;
+    return run(
       "reset",
       () => api("/api/theme/reset", { method: "POST", body: {} }),
       "Temas restaurados.",
-      adoptState,
+      discard,
     );
+  };
   const resetShell = () =>
     run(
       "reset-shell",
       () => api("/api/theme/reset-shell", { method: "POST", body: {} }),
       "Tema do Shell restaurado para o padrão do GNOME.",
-      adoptState,
+      () => setEdits(({ shell_theme, ...rest }) => rest),
     );
   const installFeed = (id: string) =>
     run(
@@ -133,13 +132,15 @@ export function ThemesView({
       () => api("/api/authorial-themes/generate", { method: "POST", body: { id } }),
       "Tema autoral gerado.",
     );
-  const applyAuthorial = (id: string) =>
-    run(
+  const applyAuthorial = (id: string) => {
+    if (dirty && !window.confirm("Aplicar este tema agora e descartar as edições pendentes em Aparência?")) return;
+    return run(
       `authorial-apply:${id}`,
       () => api("/api/authorial-themes/apply", { method: "POST", body: { id } }),
       "Tema autoral aplicado.",
-      adoptState,
+      discard,
     );
+  };
   const installBlur = () =>
     run(
       "blurmy",
@@ -156,7 +157,6 @@ export function ThemesView({
   const feed: Json[] = theme.feed ?? [];
   const authorial: Json[] = theme.authorial ?? [];
   const blurmy = state.blurmy ?? {};
-  const shellSelected = shellOptions.find((entry) => entry.name === draft.shell_theme);
   const shellVersion = options.shell_version || "";
   const layer = (options.libadwaita_layer ?? {}) as Json;
   const compatibleCount = feed.filter((item) => item.compatible).length;
@@ -179,15 +179,15 @@ export function ThemesView({
       ? "Instalar clone e aplicar preset"
       : "Instalar, ativar e aplicar preset";
 
-  return (
-    <div className="grid gap-5 md:grid-cols-2">
+  const appearance = (
+    <>
       <PageHeader
-        title="Temas do GNOME e do Bluefin"
-        description="Aparência do sistema: estilo, cor de destaque, Shell, GTK 4/libadwaita, ícones e cursor. As opções de tema são aplicadas em Aplicar alterações; ajustes do GNOME, fontes e inicialização valem na hora."
+        title="Aparência"
+        description="Escolha o visual do GNOME e confirme em Aplicar alterações."
       />
 
-      <Card title="Estilo" subtitle="Esquema claro/escuro do GNOME (org.gnome.desktop.interface).">
-        <Field label="Esquema">
+      <Card title="Estilo">
+        <Field label="Modo de cor">
           <Select
             value={draft.color_scheme}
             onChange={(event) => setField("color_scheme", event.target.value)}
@@ -201,76 +201,105 @@ export function ThemesView({
         </Field>
       </Card>
 
-      <Card title="Cor de destaque" subtitle="Cor nativa do GNOME (accent-color) usada por libadwaita e Shell.">
+      <Card title="Cor de destaque" aside={<Pill>{accentColors.find((entry) => entry.value === draft.accent_color)?.label ?? draft.accent_color}</Pill>}>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Cor de destaque">
           {accentColors.map((entry) => (
             <button
               key={entry.value}
               type="button"
               title={entry.label}
+              aria-label={entry.label}
+              aria-pressed={draft.accent_color === entry.value}
               onClick={() => setField("accent_color", entry.value)}
               className={
-                "h-9 w-9 cursor-pointer rounded-full border-2 transition " +
+                "grid h-9 w-9 cursor-pointer place-items-center rounded-full border-2 transition " +
                 (draft.accent_color === entry.value
                   ? "scale-110 border-white shadow-lg"
                   : "border-slate-700 hover:border-slate-400")
               }
               style={{ backgroundColor: entry.hex }}
-            />
+            >
+              {draft.accent_color === entry.value && <Check aria-hidden="true" className="size-5 text-white drop-shadow-md" />}
+            </button>
           ))}
         </div>
-        <Note>
-          Atual: {accentColors.find((entry) => entry.value === draft.accent_color)?.label ?? draft.accent_color}
-        </Note>
       </Card>
 
       <Card
         wide
         title="Tema do Shell"
-        subtitle="Barra superior, menus, painel e visão geral. Só aparecem temas com a parte do Shell validada para a versão atual."
-        aside={<Pill>user-theme · GNOME {shellVersion || "?"}</Pill>}
+        subtitle="Escolha uma miniatura e confirme em Aplicar alterações. As prévias são ilustrativas."
+        aside={<Pill>GNOME {shellVersion || "?"}</Pill>}
       >
         <div className="grid gap-3">
-          <Field label="Tema do Shell">
-            <Select
-              value={draft.shell_theme}
-              disabled={!options.user_theme_available}
-              onChange={(event) => setField("shell_theme", event.target.value)}
-            >
-              <option value="">Padrão do sistema (Adwaita)</option>
-              {shellOptions.map((entry) => (
-                <option key={entry.name} value={entry.name}>
-                  {entry.name} — {entry.coverage ?? "?"}% · {entry.source}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={resetShell} disabled={pending === "reset-shell"}>
-              Restaurar shell padrão
-            </Button>
-            <Note>
-              {shellSelected
-                ? shellSelected.reason
-                : "Padrão do sistema: usa o tema do GNOME sem user-theme."}
-            </Note>
+          <div role="radiogroup" aria-label="Tema do Shell" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {[{name:""},...shellOptions].map(({name},i)=>{
+              const theme = authorial.find(x=>x.name===name);
+              const [bg,accent,tint]=theme?.swatches ?? ["#242424","#3584e4","#545bcb"];
+              const label=name.replace(/^Vesper /,"") || "Adwaita (padrão)";
+              const selected=name===draft.shell_theme;
+              const light=theme?.appearance==="light";
+              const ink=light?"#292c40":"#fff";
+              return <label key={name} className="relative min-w-0 cursor-pointer">
+                <input type="radio" className="peer sr-only" name="shell" aria-label={label} checked={selected}
+                  disabled={!options.user_theme_available || locked} onChange={()=>setField("shell_theme",name)} />
+                <span className="block rounded-xl border-2 border-slate-700/60 bg-slate-950/50 p-1 transition hover:border-slate-500 peer-checked:border-indigo-400 peer-checked:bg-indigo-500/10 peer-focus-visible:ring-2 peer-focus-visible:ring-white peer-disabled:opacity-60">
+                  <svg aria-hidden="true" viewBox="0 0 210 126" className="w-full rounded-lg">
+                    <defs>
+                      <linearGradient id={`sky${i}`} x2="1" y2="1">
+                        <stop stopColor={tint}/><stop offset=".6" stopColor={accent}/><stop offset="1" stopColor={bg}/>
+                      </linearGradient>
+                    </defs>
+                    <rect width="210" height="126" fill={`url(#sky${i})`}/>
+                    <path d="M0 73Q54 10 111 60T210 18V126H0" fill="#fff" opacity=".19"/>
+                    <path d="M0 97C58 87 48 6 166 72L210 82V126H0" fill="#19203d" opacity=".45"/>
+                    <path d="M0 105Q47 135 105 85T210 62V126H0" fill={bg} opacity=".5"/>
+                    <path d="M0 0H210V14H0Z" fill={bg}/>
+                    <g fill={ink}>
+                      <rect x="7" y="5" width="13" height="4" rx="2"/><circle cx="25" cy="7" r="2" opacity=".6"/>
+                      <text x="105" y="10" fontSize="7" fontWeight="bold" textAnchor="middle">10:24</text>
+                      <path d="M178 5q4-3 8 0l-4 5Z M188 6h2l3-2v6l-3-2h-2Z"/>
+                      <rect x="197" y="5" width="7" height="4" rx="1"/>
+                    </g>
+                    <g transform="translate(111 19)">
+                      <rect width="93" height="73" rx="10" fill={bg} opacity={name.includes("Glass") ? 0.8 : 1}/>
+                      {[0,1,2,3].map(j=><circle key={j} cx={40+13*j} cy="10" r="5" fill={ink} opacity=".19"/>)}
+                      {[0,1].map(j=><g key={j} transform={`translate(7 ${22+j*10})`}>
+                        <circle cx="3" r="2.5" fill={ink}/><rect x="10" y="-1.5" width="68" height="3" rx="1.5" fill={ink} opacity=".2"/>
+                        <rect x="10" y="-1.5" width={45-j*14} height="3" rx="1.5" fill={accent}/><circle cx={55-j*14} r="3" fill={ink}/>
+                      </g>)}
+                      {[0,1,2,3].map(j=><g key={j} transform={`translate(${6+j%2*42} ${40+Math.floor(j/2)*15})`}>
+                        <rect width="39" height="12" rx="6" fill={j<2?accent:ink} opacity={j<2?1:.15}/>
+                        <path d="M6 6h3m4 0h15" stroke={j<2&&i>1?bg:ink} strokeWidth="2" strokeLinecap="round"/>
+                      </g>)}
+                    </g>
+                    <rect x="56" y="103" width="98" height="19" rx="8" fill={bg}/>
+                    {["#5cafef","#ef9f76","#92d6aa",accent,"#e79dbb","#b4bbdf"].map((c,j)=><rect key={j} x={62+j*15} y="107" width="11" height="11" rx="3" fill={c}/>)}
+                  </svg>
+                  <span className="flex min-h-9 items-center justify-between gap-1 px-1.5 text-xs font-medium">
+                    {label}
+                    {selected && <Check aria-hidden="true" className="size-4 shrink-0 rounded-full bg-indigo-500 p-0.5 text-white"/>}
+                  </span>
+                </span>
+              </label>;
+            })}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Note>Em uso: {current.shell_theme || "Adwaita"}{draft.shell_theme!==current.shell_theme && ` · Seleção: ${draft.shell_theme || "Adwaita"}`}</Note>
+            <Button disabled={!current.shell_theme || locked} onClick={resetShell}>Restaurar Shell agora</Button>
           </div>
           {!options.user_theme_available && (
             <Note tone="warn">
               A extensão User Themes não está instalada: o Shell permanece no padrão do sistema.
             </Note>
           )}
-          <Note>
-            Temas incompatíveis com o GNOME Shell {shellVersion || "atual"} (cobertura abaixo de{" "}
-            {options.shell_compat_threshold ?? 85}% das classes) não são listados nem aplicados.
-          </Note>
         </div>
       </Card>
 
-      <Card title="Tema GTK 3/4" subtitle="Tema para aplicativos GTK e camada libadwaita (apps modernos).">
+      <Card title="Aplicativos GTK">
         <Field
           label="Tema GTK"
-          hint="Temas com camada libadwaita aplicam a paleta aos apps GTK 4 sem substituir o layout."
+          hint="Alguns aplicativos precisam ser reabertos para exibir as novas cores."
         >
           <Select
             value={draft.gtk_theme}
@@ -284,13 +313,12 @@ export function ThemesView({
           </Select>
         </Field>
         {layer.installed && (
-          <Note tone="ok">Camada GTK 4 ativa: {String(layer.installed)}</Note>
+          <Note tone="ok">Camada GTK 4 ativa: {layer.theme}</Note>
         )}
       </Card>
 
       <Card
         title="Ícones e cursor"
-        subtitle="Conjunto de ícones dos aplicativos e ponteiro do mouse."
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Conjunto de ícones">
@@ -320,15 +348,19 @@ export function ThemesView({
         </div>
       </Card>
 
-      <GnomeTweaks state={state} onState={onState} toast={toast} />
+    </>
+  );
 
+  if (catalog) return (
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      <PageHeader title="Catálogo" description="Instale novos temas e ícones ou aplique uma paleta do Vesper diretamente." />
       <Card
         wide
-        title="Temas e ícones compatíveis"
-        subtitle="Curadoria para a versão atual do GNOME Shell. A compatibilidade é verificada antes do download e de novo após extrair o pacote; nada é aplicado automaticamente."
+        title="Temas e ícones"
+        subtitle="Após instalar, selecione o item em Aparência."
         aside={<Pill>{compatibleCount} compatíveis</Pill>}
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {feed.map((item) => {
             const compatible = Boolean(item.compatible);
             const installed = Boolean(item.installed);
@@ -382,20 +414,20 @@ export function ThemesView({
                   {item.provides && (
                     <small className="text-[11px] text-slate-500">Fornece: {item.provides}</small>
                   )}
-                  <div className="mt-auto flex flex-wrap gap-2 pt-2">
+                  <div className="mt-auto grid gap-2 pt-2 xl:grid-cols-2">
                     {item.url && (
                       <a
                         href={item.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
                       >
                         Página oficial
                       </a>
                     )}
                     <Button
                       variant={installed || !compatible ? "ghost" : "primary"}
-                      disabled={installed || !compatible || pending === `feed:${item.id}`}
+                      disabled={installed || !compatible || locked}
                       onClick={() => void installFeed(item.id)}
                       className="px-3 py-2 text-xs"
                     >
@@ -418,7 +450,7 @@ export function ThemesView({
       <Card
         wide
         title="Temas autorais Vesper"
-        subtitle="Paletas próprias (Nord, Catppuccin, Liquid Glass e outras) geradas para GNOME Shell + GTK 4/libadwaita. O Shell é recolorido a partir do CSS padrão do sistema (cobertura total) e nada é aplicado automaticamente."
+        subtitle="Gerar prepara o tema. Aplicar altera imediatamente o Shell, o GTK 4 e o modo de cor."
         aside={<Pill>{generatedCount}/{authorial.length} gerados</Pill>}
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -428,7 +460,9 @@ export function ThemesView({
             const active =
               installed &&
               current.shell_theme === item.name &&
-              current.gtk_theme === item.name;
+              current.gtk_theme === item.name &&
+              layer.installed && layer.theme === item.name &&
+              current.color_scheme === (item.appearance === "light" ? "prefer-light" : "prefer-dark");
             return (
               <article
                 key={item.id}
@@ -459,7 +493,7 @@ export function ThemesView({
                       <>
                         <Button
                           variant="primary"
-                          disabled={active || pending === `authorial-apply:${item.id}`}
+                          disabled={active || locked}
                           onClick={() => void applyAuthorial(item.id)}
                           className="px-3 py-2 text-xs"
                         >
@@ -470,7 +504,7 @@ export function ThemesView({
                               : "Aplicar"}
                         </Button>
                         <Button
-                          disabled={pending === `authorial-gen:${item.id}`}
+                          disabled={locked}
                           onClick={() => void generateAuthorial(item.id)}
                           className="px-3 py-2 text-xs"
                         >
@@ -480,7 +514,7 @@ export function ThemesView({
                     ) : (
                       <Button
                         variant="primary"
-                        disabled={pending === `authorial-gen:${item.id}`}
+                        disabled={locked}
                         onClick={() => void generateAuthorial(item.id)}
                         className="px-3 py-2 text-xs"
                       >
@@ -497,8 +531,8 @@ export function ThemesView({
 
       <Card
         wide
-        title="Blur my Shell (embutido)"
-        subtitle="Clone embutido no Vesper, pré-configurado com a configuração atual (painel, visão geral, popups, tela de bloqueio e fundo de apps). A cópia do usuário substitui a extensão do sistema no próximo login."
+        title="Blur my Shell"
+        subtitle="Adicione desfoque ao painel, à visão geral e aos menus. A extensão será carregada no próximo login."
         aside={<Pill tone={blurActive ? "ok" : "subtle"}>{blurLabel}</Pill>}
       >
         <div className="flex flex-wrap items-center gap-3">
@@ -512,7 +546,7 @@ export function ThemesView({
           <Button
             variant="primary"
             className="ml-auto"
-            disabled={pending === "blurmy"}
+            disabled={locked}
             onClick={() => void installBlur()}
           >
             {pending === "blurmy" ? "Aplicando…" : blurButton}
@@ -520,6 +554,12 @@ export function ThemesView({
         </div>
       </Card>
 
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      {appearance}
       <div className="rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-lg backdrop-blur md:col-span-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-2 text-sm text-slate-400">
@@ -528,16 +568,16 @@ export function ThemesView({
                 "h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")
               }
             />
-            {dirty ? "Alterações pendentes no rascunho." : "Tudo sincronizado com o sistema."}
+            {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
           </span>
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button onClick={() => void resetAll()} disabled={busy || pending === "reset"}>
+            <Button onClick={() => void resetAll()} disabled={locked}>
               Restaurar padrão Bluefin
             </Button>
-            <Button onClick={() => setDraft(draftFromState(state))} disabled={!dirty || busy}>
+            <Button onClick={discard} disabled={!dirty || locked}>
               Descartar
             </Button>
-            <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || busy}>
+            <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
               {busy ? "Aplicando…" : "Aplicar alterações"}
             </Button>
           </div>

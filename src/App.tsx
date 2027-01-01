@@ -1,9 +1,11 @@
 import { clsx } from "clsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { Activity, useCallback, useEffect, useRef, useState } from "react";
 import { Topbar } from "./components/Topbar";
 import { api } from "./lib/api";
 import type { AppState, TabId, ToastKind, ToastMessage } from "./lib/types";
 import { AboutView } from "./views/AboutView";
+import { GnomeTweaks } from "./views/GnomeTweaks";
 import { ThemesView } from "./views/ThemesView";
 import { WallpaperView } from "./views/WallpaperView";
 
@@ -42,7 +44,10 @@ export default function App() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <Topbar tab={tab} onTab={setTab} version={state?.app?.version} />
+      <Topbar tab={tab} onTab={(next) => {
+        setTab(next);
+        window.scrollTo(0, 0);
+      }} version={state?.app?.version} />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-16">
         {error && !state && (
           <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5 text-sm text-rose-200">
@@ -60,27 +65,42 @@ export default function App() {
         {!state && !error && (
           <p className="py-16 text-center text-sm text-slate-500">Carregando estado do sistema…</p>
         )}
-        {state && tab === "themes" && (
-          <ThemesView state={state} onState={setState} toast={showToast} />
-        )}
-        {state && tab === "wallpaper" && (
-          <WallpaperView state={state} onState={setState} toast={showToast} />
+        {state && (
+          <>
+            <Activity mode={tab === "themes" || tab === "catalog" ? "visible" : "hidden"}>
+              <ThemesView catalog={tab === "catalog"} state={state} onState={setState} toast={showToast} />
+            </Activity>
+            <Activity mode={tab === "settings" ? "visible" : "hidden"}>
+              <GnomeTweaks state={state} onState={setState} toast={showToast} />
+            </Activity>
+            <Activity mode={tab === "wallpaper" ? "visible" : "hidden"}>
+              <WallpaperView state={state} onState={setState} toast={showToast} />
+            </Activity>
+          </>
         )}
         {state && tab === "about" && <AboutView state={state} toast={showToast} />}
       </main>
 
-      <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2">
+      <div aria-live="polite" className="pointer-events-none fixed top-20 right-4 z-50 flex w-[calc(100%_-_2rem)] max-w-sm flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
             className={clsx(
-              "pointer-events-auto rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur",
+              "pointer-events-auto flex items-start gap-2 rounded-xl border py-3 pr-2 pl-4 text-sm shadow-xl backdrop-blur",
               toast.kind === "error"
                 ? "border-rose-500/50 bg-rose-950/90 text-rose-100"
                 : "border-emerald-500/40 bg-emerald-950/90 text-emerald-100",
             )}
           >
-            {toast.text}
+            <span className="min-w-0 flex-1 wrap-anywhere">{toast.text}</span>
+            <button
+              type="button"
+              aria-label="Fechar aviso"
+              className="-mt-1 cursor-pointer rounded-lg p-1.5 hover:bg-white/10"
+              onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
           </div>
         ))}
       </div>

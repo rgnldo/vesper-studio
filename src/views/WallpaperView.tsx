@@ -205,15 +205,14 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       : { label: "Desativado", tone: "subtle" as const };
 
   return (
-    <div className="grid gap-5 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
       <PageHeader
         title="Papéis de parede"
-        description="Papel atual, rotação automática, biblioteca de imagens, papel de parede vivo (Live Core) e imagem da tela de login (GDM)."
+        description="Escolha uma imagem, programe uma rotação ou use um vídeo como fundo."
       />
       <Card
         wide
-        title="Papel atual e rotação automática"
-        subtitle="O visual do desktop e da tela de bloqueio agora."
+        title="Papel de parede atual"
         aside={
           <Pill tone={current.is_rotation_active ? "ok" : "subtle"}>
             {current.is_rotation_active
@@ -287,8 +286,8 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
 
       <Card
         wide
-        title="Rotação de papéis de parede"
-        subtitle="Troca automática das imagens da pasta estática (XML nativo do GNOME)."
+        title="Rotação automática"
+        subtitle="Defina quando trocar as imagens da pasta selecionada."
         aside={<Pill tone={rotation.active ? "ok" : "subtle"}>{rotationItems.length} imagens</Pill>}
       >
         <div className="grid gap-4">
@@ -345,6 +344,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       >
         <TextInput
           type="search"
+          aria-label="Buscar imagens por nome ou pasta"
           value={librarySearch}
           onChange={(event) => setLibrarySearch(event.target.value)}
           placeholder="Buscar por nome ou pasta…"
@@ -379,8 +379,8 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
 
       <Card
         wide
-        title="Papel de parede vivo"
-        subtitle="Vídeo animado no desktop via extensão Live Core (embutida)."
+        title="Papel de parede em vídeo"
+        subtitle="Reproduza vídeos na área de trabalho com a extensão Live Core."
         aside={<Pill tone={liveState.tone}>{liveState.label}</Pill>}
       >
         <div className="grid gap-4 md:grid-cols-[1.1fr_1fr]">
@@ -489,6 +489,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
             </strong>
             <TextInput
               type="search"
+              aria-label="Buscar vídeos"
               value={liveSearch}
               onChange={(event) => setLiveSearch(event.target.value)}
               placeholder="Buscar vídeos…"
@@ -526,7 +527,7 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
       <Card
         wide
         title="Tela de login (GDM)"
-        subtitle="Imagem estática preparada a partir do papel atual para o greeter do GNOME. A tela de login não reproduz vídeo."
+        subtitle="Use uma imagem estática do fundo atual na tela de login do GNOME."
         aside={
           <Pill tone={gdm.snippet_installed ? "ok" : "subtle"}>
             {gdm.snippet_installed ? "Instalada" : gdm.installed ? "Parcial" : "Não instalada"}

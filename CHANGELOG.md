@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.5
+
+- Nova navegação: Aparência, Catálogo, Papéis de parede, Ajustes e Sobre.
+- Galeria de miniaturas ilustrativas para escolher o tema do Shell, com
+  indicação do tema em uso e da seleção pendente.
+- Rascunhos preservados ao mudar de seção, avisos com botão de fechar e
+  confirmação antes de descartar edições ao aplicar um tema autoral.
+- Layout responsivo em Inicialização automática e no catálogo de temas.
+
 ## 0.2.4
 
 - Correção do tema autoral (Liquid Glass e demais): ao aplicar um tema autoral,
