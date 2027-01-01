@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Note, PageHeader, Pill } from "../components/ui";
+import { Button, Card, ConfirmAction, Note, PageHeader, Pill } from "../components/ui";
 import { api } from "../lib/api";
 import type { AppState, ToastKind } from "../lib/types";
 
@@ -19,10 +19,6 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
   const [busy, setBusy] = useState(false);
 
   const uninstall = async () => {
-    const confirmed = window.confirm(
-      "Desinstalar o Vesper? O servidor local será encerrado e os arquivos da instalação por script serão removidos.",
-    );
-    if (!confirmed) return;
     setBusy(true);
     try {
       const result = await api<{ message?: string }>("/api/app/uninstall", { method: "POST", body: {} });
@@ -80,12 +76,18 @@ export function AboutView({ state, toast }: { state: AppState; toast: ShowToast 
             licenças em NOTICE.md (GPL-3.0-or-later).
           </Note>
           {app.installed ? (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button variant="danger" onClick={() => void uninstall()} disabled={busy}>
-                {busy ? "Removendo…" : "Desinstalar Vesper"}
-              </Button>
-              <Note>Instalação por script detectada neste sistema.</Note>
-            </div>
+            <ConfirmAction danger question="Desinstalar o Vesper?"
+              detail="O servidor local será encerrado e os arquivos da instalação por script serão removidos."
+              action="Desinstalar" disabled={busy} onConfirm={() => void uninstall()}>
+              {(request) => (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button variant="danger" onClick={(event) => request(event.currentTarget)} disabled={busy}>
+                    {busy ? "Removendo…" : "Desinstalar Vesper"}
+                  </Button>
+                  <Note>Instalação por script detectada neste sistema.</Note>
+                </div>
+              )}
+            </ConfirmAction>
           ) : (
             <Note>Instalação via AppImage: para remover, apague o AppImage e a pasta de dados do usuário.</Note>
           )}

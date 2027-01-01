@@ -87,6 +87,17 @@ class ShellVersionAndResetTests(unittest.TestCase):
         server.shell_version_info.cache_clear()
         self.assertEqual(info, {"display": "51.2", "major": 51})
 
+    def test_adwaita_thumbnail_preserves_gtk_layer(self):
+        options = dict.fromkeys(("shell", "gtk", "icons", "cursors", "color_schemes", "accent_colors"), [])
+        with patch.object(server, "scan_themes", return_value=options), \
+             patch.object(server, "user_theme_schema_available", return_value=True), \
+             patch.object(server, "gsettings_set_string") as write, \
+             patch.object(server, "sync_libadwaita_layer") as sync, \
+             patch.object(server, "build_state", return_value={}):
+            server.apply_theme({"shell_theme": ""})
+        write.assert_called_once_with("org.gnome.shell.extensions.user-theme", "name", "")
+        sync.assert_not_called()
+
     def test_reset_shell_theme_only_clears_user_theme_name(self):
         with patch.object(server, "user_theme_schema_available", return_value=True), \
              patch.object(server, "gsettings_set_string") as set_string, \

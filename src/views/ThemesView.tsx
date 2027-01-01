@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { Button, Card, Field, Note, PageHeader, Pill, Select } from "../components/ui";
+import { Button, Card, ConfirmAction, Field, Note, PageHeader, Pill, Select } from "../components/ui";
 import { api, authorialPreviewUrl } from "../lib/api";
 import { themeDiff } from "../lib/format";
 import type { AppState, Json, ToastKind } from "../lib/types";
@@ -105,7 +105,6 @@ export function ThemesView({
   };
 
   const resetAll = () => {
-    if (!window.confirm("Restaurar os temas, ícones, cursor e cores do Bluefin? As edições de aparência serão descartadas.")) return;
     return run(
       "reset",
       () => api("/api/theme/reset", { method: "POST", body: {} }),
@@ -113,13 +112,6 @@ export function ThemesView({
       discard,
     );
   };
-  const resetShell = () =>
-    run(
-      "reset-shell",
-      () => api("/api/theme/reset-shell", { method: "POST", body: {} }),
-      "Tema do Shell restaurado para o padrão do GNOME.",
-      () => setEdits(({ shell_theme, ...rest }) => rest),
-    );
   const installFeed = (id: string) =>
     run(
       `feed:${id}`,
@@ -133,7 +125,6 @@ export function ThemesView({
       "Tema autoral gerado.",
     );
   const applyAuthorial = (id: string) => {
-    if (dirty && !window.confirm("Aplicar este tema agora e descartar as edições pendentes em Aparência?")) return;
     return run(
       `authorial-apply:${id}`,
       () => api("/api/authorial-themes/apply", { method: "POST", body: { id } }),
@@ -284,10 +275,7 @@ export function ThemesView({
               </label>;
             })}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Note>Em uso: {current.shell_theme || "Adwaita"}{draft.shell_theme!==current.shell_theme && ` · Seleção: ${draft.shell_theme || "Adwaita"}`}</Note>
-            <Button disabled={!current.shell_theme || locked} onClick={resetShell}>Restaurar Shell agora</Button>
-          </div>
+          <Note>Em uso: {current.shell_theme || "Adwaita"}{draft.shell_theme !== current.shell_theme && ` · Seleção: ${draft.shell_theme || "Adwaita"}`}</Note>
           {!options.user_theme_available && (
             <Note tone="warn">
               A extensão User Themes não está instalada: o Shell permanece no padrão do sistema.
@@ -490,27 +478,41 @@ export function ThemesView({
                   </small>
                   <div className="mt-auto flex flex-wrap gap-2 pt-2">
                     {installed ? (
-                      <>
-                        <Button
-                          variant="primary"
-                          disabled={active || locked}
-                          onClick={() => void applyAuthorial(item.id)}
-                          className="px-3 py-2 text-xs"
-                        >
-                          {active
-                            ? "Aplicado"
-                            : pending === `authorial-apply:${item.id}`
-                              ? "Aplicando…"
-                              : "Aplicar"}
-                        </Button>
-                        <Button
-                          disabled={locked}
-                          onClick={() => void generateAuthorial(item.id)}
-                          className="px-3 py-2 text-xs"
-                        >
-                          {pending === `authorial-gen:${item.id}` ? "Gerando…" : "Gerar novamente"}
-                        </Button>
-                      </>
+                      <ConfirmAction
+                        key={dirty ? "pending" : "clean"}
+                        question={`Aplicar ${item.name}?`}
+                        detail="As edições pendentes em Aparência serão descartadas."
+                        action="Aplicar"
+                        disabled={active || locked}
+                        onConfirm={() => void applyAuthorial(item.id)}
+                      >
+                        {(request) => (
+                          <>
+                            <Button
+                              variant="primary"
+                              disabled={active || locked}
+                              onClick={(event) => {
+                                if (dirty) request(event.currentTarget);
+                                else void applyAuthorial(item.id);
+                              }}
+                              className="px-3 py-2 text-xs"
+                            >
+                              {active
+                                ? "Aplicado"
+                                : pending === `authorial-apply:${item.id}`
+                                  ? "Aplicando…"
+                                  : "Aplicar"}
+                            </Button>
+                            <Button
+                              disabled={locked}
+                              onClick={() => void generateAuthorial(item.id)}
+                              className="px-3 py-2 text-xs"
+                            >
+                              {pending === `authorial-gen:${item.id}` ? "Gerando…" : "Gerar novamente"}
+                            </Button>
+                          </>
+                        )}
+                      </ConfirmAction>
                     ) : (
                       <Button
                         variant="primary"
@@ -561,27 +563,31 @@ export function ThemesView({
     <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
       {appearance}
       <div className="rounded-2xl border border-slate-800/80 bg-slate-900/90 p-4 shadow-lg backdrop-blur md:col-span-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex items-center gap-2 text-sm text-slate-400">
-            <span
-              className={
-                "h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")
-              }
-            />
-            {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
-          </span>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <Button onClick={() => void resetAll()} disabled={locked}>
-              Restaurar padrão Bluefin
-            </Button>
-            <Button onClick={discard} disabled={!dirty || locked}>
-              Descartar
-            </Button>
-            <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
-              {busy ? "Aplicando…" : "Aplicar alterações"}
-            </Button>
-          </div>
-        </div>
+        <ConfirmAction
+          question="Restaurar temas, ícones, cursor e cores do Bluefin?"
+          detail={dirty ? "As edições pendentes serão descartadas." : undefined}
+          action="Restaurar"
+          disabled={locked}
+          onConfirm={() => void resetAll()}
+        >
+          {(request) => (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex items-center gap-2 text-sm text-slate-400">
+                <span className={"h-2 w-2 rounded-full " + (dirty ? "bg-amber-400" : "bg-emerald-400")} />
+                {dirty ? "Alterações pendentes" : "Sem alterações pendentes"}
+              </span>
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button onClick={(event) => request(event.currentTarget)} disabled={locked}>
+                  {pending === "reset" ? "Restaurando…" : "Restaurar padrão Bluefin"}
+                </Button>
+                <Button onClick={discard} disabled={!dirty || locked}>Descartar</Button>
+                <Button variant="primary" onClick={() => void applyDraft()} disabled={!dirty || locked}>
+                  {busy ? "Aplicando…" : "Aplicar alterações"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </ConfirmAction>
       </div>
     </div>
   );

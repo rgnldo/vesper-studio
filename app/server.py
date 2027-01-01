@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2544,11 +2544,11 @@ def apply_theme(payload: dict) -> dict:
             updates["gtk_theme"] = shell_value
             auto_gtk = shell_value
 
-    layer_relevant = "gtk_theme" in updates or "shell_theme" in updates
     layer_info = None
-    if layer_relevant:
-        effective_gtk = updates.get("gtk_theme", current_theme()["gtk_theme"])
-        gtk_entry = gtk_entries.get(effective_gtk)
+    # Restaurar apenas o Shell pelo cartão Adwaita deve preservar o GTK 4,
+    # mesmo quando o nome em gsettings difere da camada em uso.
+    if "gtk_theme" in updates:
+        gtk_entry = gtk_entries.get(updates["gtk_theme"])
         target_layer = None
         if gtk_entry and gtk_entry.get("libadwaita_layer") and gtk_entry.get("path"):
             candidate = Path(gtk_entry["path"])

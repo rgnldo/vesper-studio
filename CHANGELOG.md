@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.6
+
+- A miniatura **Adwaita (padrão)** substitui o botão de restauração do Shell.
+  Restaurar apenas o Shell preserva a camada GTK 4 dos aplicativos.
+- Confirmações de restauração, aplicação de tema com edições pendentes e
+  desinstalação aparecem na própria interface, com opção de cancelar.
+- **Restaurar padrão Bluefin** só avisa sobre descarte quando há edições pendentes.
+
 ## 0.2.5
 
 - Nova navegação: Aparência, Catálogo, Papéis de parede, Ajustes e Sobre.

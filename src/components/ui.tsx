@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { Check as CheckIcon, ChevronDown } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -89,6 +90,57 @@ export function Button({ variant = "ghost", className, ...props }: ButtonProps) 
       )}
       {...props}
     />
+  );
+}
+
+export function ConfirmAction({
+  question, detail, action, onConfirm, disabled, danger, children,
+}: {
+  question: string;
+  detail?: string;
+  action: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+  children: (request: (button: HTMLButtonElement) => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = useId();
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  // O Activity preserva rascunhos entre abas, mas a confirmação é temporária.
+  useLayoutEffect(() => () => {
+    trigger.current = null;
+    setOpen(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (!open && trigger.current) {
+      trigger.current.focus();
+      trigger.current = null;
+    }
+  }, [open]);
+  const cancel = () => setOpen(false);
+  return (
+    <>
+      <div className={open ? "hidden" : "contents"}>
+        {children((button) => { trigger.current = button; setOpen(true); })}
+      </div>
+      {open && (
+        <div role="group" aria-labelledby={label} className="flex w-full flex-wrap items-center gap-3"
+          onKeyDown={(event) => { if (event.key === "Escape") cancel(); }}>
+          <div className="min-w-0 flex-auto" id={label}>
+            <p className="text-sm font-medium text-slate-100">{question}</p>
+            {detail && <Note tone="warn">{detail}</Note>}
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button autoFocus onClick={cancel}>Cancelar</Button>
+            <Button variant={danger ? "danger" : "primary"} disabled={disabled}
+              onClick={() => { setOpen(false); onConfirm(); }}>
+              {action}
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

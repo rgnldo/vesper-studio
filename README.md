@@ -83,7 +83,9 @@ dados para o servidor não depender da montagem temporária do AppImage.
 
 Em **Aparência → Tema do Shell**, clique em uma miniatura e confirme em
 **Aplicar alterações**. As prévias são ilustrativas. Temas externos sem
-paleta no catálogo usam uma ilustração genérica.
+paleta no catálogo usam uma ilustração genérica. Para voltar ao Shell padrão,
+selecione **Adwaita (padrão)** e aplique. **Restaurar padrão Bluefin** também
+redefine o GTK, os ícones, o cursor e as cores.
 
 Na aba **Catálogo**, a seção **Temas autorais Vesper** gera e aplica paletas
 próprias (Nord, Catppuccin Mocha, Catppuccin Latte e Liquid Glass): o CSS do
