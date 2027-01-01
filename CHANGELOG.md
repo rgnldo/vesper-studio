@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.10
+
+- Layout de Papéis de parede: a lista “Imagens na rotação” agora exibe
+  miniaturas (86×56), índice, caminho e botão Remover em cada item, incluindo
+  o marcador visual de imagem ausente — retomando o padrão funcional da 0.1.16.
+  As bibliotecas de imagens e vídeos continuam com miniaturas em 16:9.
+
 ## 0.2.9
 
 - Correções a partir dos logs reais:

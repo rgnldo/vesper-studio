@@ -552,31 +552,58 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
             {rotationDraft.length === 0 ? (
               <Note>Nenhuma imagem na rotação. Use as imagens da biblioteca atual.</Note>
             ) : (
-              <ul className="grid max-h-44 gap-1 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-2">
+              <ul className="grid max-h-64 gap-2 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-2">
                 {rotationDraft.map((item, index) => {
                   const missing = item.exists === false;
                   const name = basename(String(item.file));
                   return (
                     <li
                       key={`${String(item.file)}-${index}`}
-                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-900/70"
+                      className={
+                        "grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-2.5 py-2 transition sm:grid-cols-[86px_minmax(0,1fr)_auto] " +
+                        (missing
+                          ? "border-rose-500/30 bg-rose-500/5"
+                          : "border-slate-800 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-900/60")
+                      }
                     >
-                      <span
-                        aria-hidden="true"
-                        className={"h-1.5 w-1.5 shrink-0 rounded-full " + (missing ? "bg-rose-400" : "bg-emerald-400")}
-                      />
-                      <span
-                        className={"min-w-0 flex-1 truncate " + (missing ? "text-rose-300" : "text-slate-300")}
-                        title={String(item.file)}
-                      >
-                        {name}
-                      </span>
-                      {missing && <Pill tone="danger">Ausente</Pill>}
+                      <div className="aspect-[86/56] w-full overflow-hidden rounded-lg border border-slate-800 bg-gradient-to-br from-slate-800 to-slate-950">
+                        {missing ? (
+                          <div className="flex h-full w-full items-center justify-center text-[10px] font-medium text-rose-300">
+                            Ausente
+                          </div>
+                        ) : (
+                          <img
+                            src={thumbUrl(String(item.file))}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-indigo-400/20 bg-indigo-500/15 px-1.5 text-[10px] font-bold text-indigo-200">
+                            {index + 1}
+                          </span>
+                          <span
+                            className={"min-w-0 flex-1 truncate text-xs font-medium " + (missing ? "text-rose-200" : "text-slate-100")}
+                            title={String(item.file)}
+                          >
+                            {name}
+                          </span>
+                        </div>
+                        <p
+                          className="mt-1 truncate text-[11px] text-slate-500"
+                          title={String(item.file)}
+                        >
+                          {missing ? "Arquivo não encontrado — remova para salvar" : shortHome(String(item.file))}
+                        </p>
+                      </div>
                       <Button
                         onClick={() =>
                           setRotationDraft((items) => items.filter((_, i) => i !== index))
                         }
-                        className="px-2 py-1 text-[11px]"
+                        className="px-2.5 py-1.5 text-[11px]"
                         aria-label={`Remover ${name} da rotação`}
                       >
                         Remover
