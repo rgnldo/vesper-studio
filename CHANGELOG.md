@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.8
+
+- Revisão geral de fluxos, UX e layout:
+  - Fontes: aceita descrições Pango com sufixo de peso (`@wght=700`) e
+    respeita `titlebar-uses-system-font` com opção explícita na interface.
+  - Ajustes do GNOME: todos os campos são validados antes de qualquer
+    gravação (sem aplicação parcial quando outro campo é inválido).
+  - Camada GTK 4: detecção não considera mais registros antigos quando o
+    `gtk.css` do usuário é outro arquivo; links simbólicos próprios são
+    preservados como backup e restaurados.
+  - Prévia do papel de parede, miniaturas e GDM em proporção 16:9 fixa no
+    WebKitGTK (contêiner com `aspect-video`, sem altura variável pela imagem).
+  - Texto da aba Sobre atualizado para as fontes de GDM disponíveis.
+
 ## 0.2.7
 
 - Papéis de parede: restaurada a escolha das pastas das bibliotecas de

@@ -18,9 +18,12 @@ interface FontsDraft {
   titlebar: string;
   antialiasing: string;
   hinting: string;
+  titlebar_uses_system: boolean;
 }
 
-const FONT_FIELDS: { field: keyof FontsDraft; label: string; placeholder: string }[] = [
+type FontTextKey = Exclude<keyof FontsDraft, "titlebar_uses_system">;
+
+const FONT_FIELDS: { field: FontTextKey; label: string; placeholder: string }[] = [
   { field: "interface", label: "Fonte da interface", placeholder: "Cantarell 11" },
   { field: "document", label: "Fonte de documentos", placeholder: "Cantarell 11" },
   { field: "monospace", label: "Fonte monoespaçada", placeholder: "Source Code Pro 11" },
@@ -49,6 +52,7 @@ function fontsFromState(dt: Json): FontsDraft {
     titlebar: String(fonts.titlebar ?? ""),
     antialiasing: String(fonts.antialiasing ?? "grayscale"),
     hinting: String(fonts.hinting ?? "slight"),
+    titlebar_uses_system: Boolean(fonts.titlebar_uses_system),
   };
 }
 
@@ -116,7 +120,7 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fontsKey]);
 
-  const setFontField = (field: keyof FontsDraft, value: string) =>
+  const setFontField = <K extends keyof FontsDraft>(field: K, value: FontsDraft[K]) =>
     setFonts((prev) => ({ ...prev, [field]: value }));
 
   const saveFonts = () => {
@@ -287,11 +291,17 @@ export function GnomeTweaks({ state, onState, toast }: Props) {
                   placeholder={placeholder}
                   spellCheck={false}
                   autoComplete="off"
+                  disabled={field === "titlebar" && fonts.titlebar_uses_system}
                   onChange={(event) => setFontField(field, event.target.value)}
                 />
               </Field>
             ))}
           </div>
+          <Check
+            checked={fonts.titlebar_uses_system}
+            onChange={(value) => setFontField("titlebar_uses_system", value)}
+            label="Usar a fonte padrão do sistema nos títulos de janela (legado)"
+          />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Suavização (antialiasing)">
               <Select

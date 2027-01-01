@@ -8,7 +8,7 @@ type ShowToast = (text: string, kind?: ToastKind, duration?: number) => void;
 const FEATURES = [
   "Papéis de parede estáticos, rotação por intervalo ou a cada login e biblioteca de imagens",
   "Papel de parede vivo (Live Core) com vídeo, pausa, volume e integração com a tela de bloqueio",
-  "Tela de login (GDM) com imagem estática preparada a partir do papel atual",
+  "Tela de login (GDM) com imagem estática preparada a partir do vídeo, do papel atual ou da biblioteca",
   "Temas do Shell, GTK 4/libadwaita, ícones e cursor, com verificação de compatibilidade do Shell",
   "Temas autorais Vesper (Nord, Catppuccin, Liquid Glass) gerados a partir do CSS padrão do Shell",
   "Blur my Shell embutido com preset da configuração atual",

@@ -191,14 +191,18 @@ class DesktopTweaksTests(unittest.TestCase):
             "document": "Cantarell 11",
             "monospace": "Source Code Pro 11",
             "titlebar": "Cantarell Bold 11",
+            "titlebar_uses_system": False,
             "antialiasing": "rgba",
             "hinting": "full",
         })
 
     def test_apply_fonts_updates_gsettings(self):
         writes = []
+        variants = []
         with patch.object(server, "gsettings_set_string",
                           side_effect=lambda schema, key, value: writes.append((schema, key, value))), \
+             patch.object(server, "gsettings_set_variant",
+                          side_effect=lambda schema, key, value: variants.append((schema, key, value))), \
              patch.object(server, "desktop_tweaks_state", return_value={"fonts": {}}), \
              patch.object(server, "build_state", return_value={"desktop_tweaks": {}}):
             result = server.apply_desktop_tweaks({
@@ -217,7 +221,26 @@ class DesktopTweaksTests(unittest.TestCase):
             ("org.gnome.desktop.interface", "font-antialiasing", "rgba"),
             ("org.gnome.desktop.interface", "font-hinting", "full"),
         ])
+        self.assertEqual(variants, [
+            ("org.gnome.desktop.wm.preferences", "titlebar-uses-system-font", False),
+        ])
         self.assertIn("fonte da interface", result["message"])
+
+    def test_apply_fonts_accepts_pango_weight_suffix(self):
+        writes = []
+        with patch.object(server, "gsettings_set_string",
+                          side_effect=lambda schema, key, value: writes.append((schema, key, value))), \
+             patch.object(server, "gsettings_set_variant"), \
+             patch.object(server, "desktop_tweaks_state", return_value={"fonts": {}}), \
+             patch.object(server, "build_state", return_value={"desktop_tweaks": {}}):
+            server.apply_desktop_tweaks({"fonts": {
+                "titlebar": "Adwaita Sans Bold 12 @wght=700",
+                "titlebar_uses_system": True,
+            }})
+        self.assertIn(
+            ("org.gnome.desktop.wm.preferences", "titlebar-font", "Adwaita Sans Bold 12 @wght=700"),
+            writes,
+        )
 
     def test_apply_fonts_rejects_invalid_values_without_writes(self):
         invalid = [
@@ -226,6 +249,7 @@ class DesktopTweaksTests(unittest.TestCase):
             {"interface": "Cantarell 11\nmalicioso"},
             {"hinting": "bad"},
             {"antialiasing": "subpixel"},
+            {"titlebar_uses_system": "sim"},
         ]
         for fonts in invalid:
             with self.subTest(fonts=fonts):
@@ -333,6 +357,52 @@ class StartupAppsTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 with self.assertRaises(server.AppError):
                     server.startup_apps_toggle(payload)
+
+
+class LayerDetectionTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.config = self.root / "config"
+        self.config.mkdir()
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.theme = self.root / "theme"
+        (self.theme / "gtk-4.0").mkdir(parents=True)
+        (self.theme / "gtk-4.0" / "gtk.css").write_text("theme", encoding="utf-8")
+        self.layer_file = self.state / "layer.json"
+        for patcher in (
+            patch.object(server, "GTK4_CONFIG_DIR", self.config),
+            patch.object(server, "STATE_DIR", self.state),
+            patch.object(server, "LAYER_STATE_FILE", self.layer_file),
+            patch.object(server, "DRY_RUN", False),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_stale_record_with_user_file_is_not_active(self):
+        self.layer_file.write_text(
+            f'{{"installed": true, "theme": "theme", "path": "{self.theme}"}}',
+            encoding="utf-8",
+        )
+        (self.config / "gtk.css").write_text("user", encoding="utf-8")
+        self.assertIsNone(server.active_layer_theme())
+        self.assertFalse(server.layer_status()["installed"])
+
+    def test_user_symlink_is_preserved_as_backup(self):
+        target = self.root / "custom.css"
+        target.write_text("custom", encoding="utf-8")
+        link = self.config / "gtk.css"
+        link.symlink_to(target)
+        server._run_layer_links(self.theme, "install")
+        self.assertEqual(link.resolve(), (self.theme / "gtk-4.0" / "gtk.css").resolve())
+        backup = self.config / "gtk.css.layer-backup"
+        self.assertTrue(backup.is_symlink())
+        self.assertEqual(backup.resolve(), target)
+        server._run_layer_links(self.theme, "uninstall")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), target)
 
 
 if __name__ == "__main__":

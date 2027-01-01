@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -618,7 +618,14 @@ def active_layer_theme() -> Path | None:
         theme_dir = Path(str(record["path"]))
         gtk_css = GTK4_CONFIG_DIR / "gtk.css"
         if gtk4_layer_available(theme_dir) and (gtk_css.exists() or gtk_css.is_symlink()):
-            return theme_dir
+            if gtk_css.is_symlink():
+                try:
+                    if gtk_css.resolve().parent == (theme_dir / "gtk-4.0").resolve():
+                        return theme_dir
+                except OSError:
+                    pass
+            elif libadwaita_layer_available(theme_dir):
+                return theme_dir
     return _layer_symlink_theme()
 
 
@@ -660,7 +667,17 @@ def _run_layer_links(theme_dir: Path, action: str) -> None:
                 if not source.exists():
                     continue
                 if destination.is_symlink():
-                    destination.unlink()
+                    try:
+                        resolved = destination.resolve()
+                        own = resolved.parent.parent == theme_dir.resolve()
+                    except OSError:
+                        own = False
+                    if own or backup.exists() or backup.is_symlink():
+                        destination.unlink()
+                    else:
+                        # Link próprio do usuário: preserva como backup, igual
+                        # aos arquivos regulares.
+                        destination.rename(backup)
                 elif destination.exists():
                     if not backup.exists():
                         destination.rename(backup)
@@ -679,7 +696,7 @@ def _run_layer_links(theme_dir: Path, action: str) -> None:
                             destination.unlink()
                     except OSError:
                         destination.unlink()
-                if backup.exists():
+                if backup.exists() or backup.is_symlink():
                     backup.rename(destination)
         except OSError as exc:
             raise AppError(f"Falha ao {verb} a camada GTK 4 de {theme_dir.name}: {exc}", 500)
@@ -1767,6 +1784,7 @@ def fonts_state() -> dict:
         "document": gsettings_get_string(INTERFACE_SCHEMA, "document-font-name"),
         "monospace": gsettings_get_string(INTERFACE_SCHEMA, "monospace-font-name"),
         "titlebar": gsettings_get_string(WM_PREFS_SCHEMA, "titlebar-font"),
+        "titlebar_uses_system": gsettings_get_bool(WM_PREFS_SCHEMA, "titlebar-uses-system-font"),
         "antialiasing": gsettings_get_string(INTERFACE_SCHEMA, "font-antialiasing") or "grayscale",
         "hinting": gsettings_get_string(INTERFACE_SCHEMA, "font-hinting") or "slight",
     }
@@ -1778,7 +1796,7 @@ def _validate_font_value(value: object) -> str:
     text = " ".join(value.split())
     if not text or len(text) > 100 or any(ord(ch) < 32 for ch in text):
         raise AppError("Fonte inválida.")
-    if not re.fullmatch(r"[^;<>]+?\s+\d+(?:\.\d+)?", text):
+    if not re.fullmatch(r"[^;<>]+?\s+\d+(?:\.\d+)?(?:\s+@[A-Za-z0-9_]+=[^\s;<>]+)*", text):
         raise AppError(
             "Informe a fonte no formato “Família tamanho” (ex.: Cantarell 11)."
         )
@@ -1810,10 +1828,17 @@ def desktop_tweaks_state() -> dict:
 
 
 def apply_desktop_tweaks(payload: dict) -> dict:
-    """Aplica ajustes de janela, relógio, escala e fontes via gsettings."""
+    """Valida todos os ajustes e só então grava via gsettings."""
     if not isinstance(payload, dict):
         raise AppError("Dados inválidos.")
     changed: list[str] = []
+    string_writes: list[tuple[str, str, str]] = []
+    variant_writes: list[tuple[str, str, object]] = []
+
+    def mark(label: str) -> None:
+        if label not in changed:
+            changed.append(label)
+
     if "buttons" in payload:
         buttons = payload["buttons"]
         if not isinstance(buttons, dict):
@@ -1821,8 +1846,8 @@ def apply_desktop_tweaks(payload: dict) -> dict:
         current = gsettings_get_string(WM_PREFS_SCHEMA, "button-layout")
         left = current.split(":", 1)[0] if ":" in current else current
         ordered = [name for name in _TITLEBAR_BUTTONS if buttons.get(name) is True]
-        gsettings_set_string(WM_PREFS_SCHEMA, "button-layout", f"{left}:{','.join(ordered)}")
-        changed.append("botões da barra de título")
+        string_writes.append((WM_PREFS_SCHEMA, "button-layout", f"{left}:{','.join(ordered)}"))
+        mark("botões da barra de título")
     if "text_scaling" in payload:
         raw_scale = payload["text_scaling"]
         if isinstance(raw_scale, bool) or not isinstance(raw_scale, (int, float)):
@@ -1830,8 +1855,8 @@ def apply_desktop_tweaks(payload: dict) -> dict:
         scale = round(float(raw_scale), 2)
         if not 0.5 <= scale <= 3.0:
             raise AppError("Escala de texto fora do intervalo (0,5 a 3,0).")
-        gsettings_set_variant(INTERFACE_SCHEMA, "text-scaling-factor", scale)
-        changed.append("escala de texto")
+        variant_writes.append((INTERFACE_SCHEMA, "text-scaling-factor", scale))
+        mark("escala de texto")
     toggles = (
         ("clock_show_seconds", "clock-show-seconds", "segundos no relógio"),
         ("clock_show_weekday", "clock-show-weekday", "dia da semana no relógio"),
@@ -1844,13 +1869,12 @@ def apply_desktop_tweaks(payload: dict) -> dict:
         value = payload[field]
         if not isinstance(value, bool):
             raise AppError(f"Valor inválido para {field}.")
-        gsettings_set_variant(INTERFACE_SCHEMA, key, value)
-        changed.append(label)
+        variant_writes.append((INTERFACE_SCHEMA, key, value))
+        mark(label)
     if "fonts" in payload:
         fonts = payload["fonts"]
         if not isinstance(fonts, dict):
             raise AppError("Fontes inválidas.")
-        font_writes: list[tuple[str, str, str, str]] = []
         for field, (schema, key, label) in _FONT_FIELDS.items():
             if field not in fonts:
                 continue
@@ -1863,20 +1887,30 @@ def apply_desktop_tweaks(payload: dict) -> dict:
                     raise AppError("Hinting de fontes inválido.")
             else:
                 value = _validate_font_value(value)
-            font_writes.append((schema, key, value, label))
-        if not font_writes:
-            raise AppError("Nenhuma fonte informada.")
-        for schema, key, value, label in font_writes:
-            gsettings_set_string(schema, key, value)
-            changed.append(label)
-    if not changed:
+            string_writes.append((schema, key, value))
+            mark(label)
+        if "titlebar_uses_system" in fonts:
+            value = fonts["titlebar_uses_system"]
+            if not isinstance(value, bool):
+                raise AppError("Valor inválido para a fonte dos títulos de janela.")
+            variant_writes.append((WM_PREFS_SCHEMA, "titlebar-uses-system-font", value))
+            mark("fonte dos títulos de janela")
+        # Alterar a fonte dos títulos deve realmente aplicá-la, mesmo que o
+        # sistema estivesse configurado para seguir a fonte da interface.
+        if "titlebar" in fonts and "titlebar_uses_system" not in fonts:
+            variant_writes.append((WM_PREFS_SCHEMA, "titlebar-uses-system-font", False))
+            mark("fonte dos títulos de janela")
+    if not string_writes and not variant_writes:
         raise AppError("Nenhum ajuste informado.")
+    for schema, key, value in string_writes:
+        gsettings_set_string(schema, key, value)
+    for schema, key, value in variant_writes:
+        gsettings_set_variant(schema, key, value)
     return {
         "message": "Ajustes do GNOME atualizados: " + ", ".join(changed) + ".",
         "desktop_tweaks": desktop_tweaks_state(),
         "state": build_state(),
     }
-
 
 # ---------------------------------------------------------------------------
 # Inicialização automática (GNOME Tweaks › Aplicativos de inicialização)

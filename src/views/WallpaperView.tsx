@@ -442,11 +442,13 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         <div className="grid gap-4 md:grid-cols-[1.2fr_1fr]">
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
             {previewSrc ? (
-              <img
-                src={previewSrc}
-                alt="Prévia do papel de parede atual"
-                className="aspect-video w-full object-cover"
-              />
+              <div className="aspect-video w-full overflow-hidden">
+                <img
+                  src={previewSrc}
+                  alt="Prévia do papel de parede atual"
+                  className="h-full w-full object-cover"
+                />
+              </div>
             ) : (
               <div className="flex aspect-video items-center justify-center text-sm text-slate-500">
                 Sem prévia disponível
@@ -610,12 +612,14 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                 onClick={() => void applySingle(String(item.path))}
                 className="group cursor-pointer overflow-hidden rounded-lg border border-slate-800 bg-slate-950/50 text-left transition hover:border-indigo-500"
               >
-                <img
-                  src={thumbUrl(String(item.path))}
-                  alt={String(item.name)}
-                  loading="lazy"
-                  className="aspect-video w-full object-cover transition group-hover:opacity-90"
-                />
+                <div className="aspect-video w-full overflow-hidden">
+                  <img
+                    src={thumbUrl(String(item.path))}
+                    alt={String(item.name)}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition group-hover:opacity-90"
+                  />
+                </div>
                 <span className="block truncate px-2 py-1.5 text-[11px] text-slate-400">
                   {String(item.name)}
                 </span>
@@ -901,12 +905,14 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
                       : "border-slate-800 hover:border-indigo-500")
                   }
                 >
-                  <img
-                    src={videoThumbUrl(String(item.path))}
-                    alt={String(item.name)}
-                    loading="lazy"
-                    className="aspect-video w-full object-cover"
-                  />
+                  <div className="aspect-video w-full overflow-hidden">
+                    <img
+                      src={videoThumbUrl(String(item.path))}
+                      alt={String(item.name)}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
                   <span className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px]">
                     <span className="min-w-0 truncate text-slate-400">{String(item.name)}</span>
                     {activeVideo && (
@@ -935,11 +941,13 @@ export function WallpaperView({ state, onState, toast }: ViewProps) {
         <div className="grid gap-4 md:grid-cols-[1fr_1.2fr]">
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
             {gdmPreviewSrc ? (
-              <img
-                src={gdmPreviewSrc}
-                alt="Prévia da imagem do GDM"
-                className="aspect-video w-full object-cover"
-              />
+              <div className="aspect-video w-full overflow-hidden">
+                <img
+                  src={gdmPreviewSrc}
+                  alt="Prévia da imagem do GDM"
+                  className="h-full w-full object-cover"
+                />
+              </div>
             ) : (
               <div className="flex aspect-video items-center justify-center text-sm text-slate-500">
                 Nenhuma imagem disponível
