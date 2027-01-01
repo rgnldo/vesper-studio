@@ -8,8 +8,12 @@ const owner = Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedeskt
 const session = `${Gio.DBus.session.get_guid()}:${owner}`;
 const stamp = `${root}/last-login`;
 if (GLib.file_test(stamp, GLib.FileTest.EXISTS) &&
-    new TextDecoder().decode(GLib.file_get_contents(stamp)[1]) === session)
+    new TextDecoder().decode(GLib.file_get_contents(stamp)[1]) === session) {
+    // Mantém o processo vivo brevemente para o escopo do systemd do GNOME
+    // conseguir anexá-lo antes de sair.
+    GLib.usleep(800000);
     imports.system.exit(0);
+}
 
 function next(items, current, mode = 0) {
     if (!items.length) return null;
@@ -62,3 +66,7 @@ if (config.videos && Gio.SettingsSchemaSource.get_default().lookup(id, true) &&
 }
 Gio.Settings.sync();
 GLib.file_set_contents(stamp, session);
+// GNOME lança autostart via systemd scope; sair imediatamente gera
+// "No PIDs left to attach to the scope's control group". Segura o processo
+// por 1,2 s depois de aplicar as preferências.
+GLib.usleep(1200000);

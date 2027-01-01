@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.12
+
+- Autostart da rotação por login: removido o `sh -c` com aspas aninhadas que
+  o gnome-session-service rejeitava (`couldn't be parsed`). O desktop volta a
+  `Exec=gjs "<login.js>"` e o próprio `login.js` segura o processo por 1,2 s
+  (`GLib.usleep`) para o escopo do systemd do GNOME anexar sem erro.
+- O autostart/auxiliar existente é regravado ao abrir o Vesper, mantendo as
+  preferências de rotação salvas.
+
 ## 0.2.11
 
 - Live Core: normaliza `MetaWindowActor`/`MetaWindow` ao filtrar a janela do

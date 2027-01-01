@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.11"
+VERSION = "0.2.12"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2723,7 +2723,7 @@ def configure_login(key, value):
             escaped = escaped.replace(char, '\\' + char)
         escaped = escaped.replace('\\', '\\\\')
         write(desktop, "[Desktop Entry]\nType=Application\nName=Vesper Rotation\n"
-              f'Exec=sh -c "gjs \\"{escaped}\\"; sleep 2"\nOnlyShowIn=GNOME;\nNoDisplay=true\n')
+              f'Exec=gjs "{escaped}"\nOnlyShowIn=GNOME;\nNoDisplay=true\n')
     else:
         desktop.unlink(missing_ok=True)
     write(root / "login.json", json.dumps(config, ensure_ascii=False))
