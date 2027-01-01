@@ -299,6 +299,18 @@ var RoundedCornersEffect = GObject.registerClass(
 // src/constants.ts
 var APPLICATION_ID = "io.github.rgnldo.VesperRenderer";
 var RENDERER_OBJECT_PATH = `/${APPLICATION_ID.replaceAll(".", "/")}`;
+function isRendererWindow(window) {
+  if (!window) return false;
+  if (typeof window.get_meta_window === "function") {
+    try {
+      window = window.get_meta_window();
+    } catch {
+      return false;
+    }
+  }
+  const title = window?.title ?? window?.meta_window?.title ?? window?.get_title?.() ?? "";
+  return String(title).includes(APPLICATION_ID);
+}
 
 // src/wallpaper.ts
 import Clutter2 from "gi://Clutter";
@@ -466,7 +478,7 @@ var LiveWallpaper = GObject2.registerClass(
     }
     getRenderer() {
       const hanabiWindowActors = this.getWindowActors().filter(
-        (actor) => actor.meta_window?.title?.includes(APPLICATION_ID)
+        (actor) => isRendererWindow(actor)
       );
       const numMonitors = global.display.get_n_monitors();
       if (hanabiWindowActors.length < numMonitors) {
@@ -617,7 +629,7 @@ var GnomeShellOverride = class {
         thisRef.getAllWindowActors = () => originalMethod.call(global);
         return function() {
           return originalMethod.call(this).filter(
-            (actor) => !actor.meta_window?.title?.includes(APPLICATION_ID)
+            (actor) => !isRendererWindow(actor)
           );
         };
       }
@@ -627,7 +639,7 @@ var GnomeShellOverride = class {
       "_isOverviewWindow",
       (originalMethod) => {
         return function(window) {
-          const isRenderer = window.title?.includes(APPLICATION_ID);
+          const isRenderer = isRendererWindow(window);
           return isRenderer ? false : originalMethod.apply(this, [window]);
         };
       }
@@ -637,7 +649,7 @@ var GnomeShellOverride = class {
       "_isOverviewWindow",
       (originalMethod) => {
         return function(window) {
-          const isRenderer = window.title?.includes(APPLICATION_ID);
+          const isRenderer = isRendererWindow(window);
           return isRenderer ? false : originalMethod.apply(this, [window]);
         };
       }
@@ -647,7 +659,7 @@ var GnomeShellOverride = class {
       "get_tab_list",
       (originalMethod) => {
         return function(type, workspace) {
-          return originalMethod.call(this, type, workspace).filter((metaWindow) => !metaWindow.title?.includes(APPLICATION_ID));
+          return originalMethod.call(this, type, workspace).filter((metaWindow) => !isRendererWindow(metaWindow));
         };
       }
     );
@@ -656,7 +668,7 @@ var GnomeShellOverride = class {
       "get_window_app",
       (originalMethod) => {
         return function(window) {
-          const isRenderer = window.title?.includes(APPLICATION_ID);
+          const isRenderer = isRendererWindow(window);
           return isRenderer ? null : originalMethod.apply(this, [window]);
         };
       }
@@ -666,7 +678,7 @@ var GnomeShellOverride = class {
       "get_windows",
       (originalMethod) => {
         return function() {
-          return originalMethod.call(this).filter((metaWindow) => !metaWindow.title?.includes(APPLICATION_ID));
+          return originalMethod.call(this).filter((metaWindow) => !isRendererWindow(metaWindow));
         };
       }
     );
@@ -936,7 +948,11 @@ var WindowManager = class {
       "map",
       (_wm, windowActor) => {
         const window = windowActor.get_meta_window();
-        if (window && this.waylandClient && this.waylandClient.queryWindowBelongsTo(window))
+        if (
+          window &&
+          (isRendererWindow(window) ||
+            (this.waylandClient && this.waylandClient.queryWindowBelongsTo(window)))
+        )
           this.manageWindow(window);
       }
     );
@@ -1344,7 +1360,7 @@ var PauseOnMaximizeOrFullscreenModule = GObject3.registerClass(
       this.update();
     }
     onWindowAdded(metaWindow, doUpdate = true) {
-      if (metaWindow.title?.includes(APPLICATION_ID) || metaWindow.skip_taskbar)
+      if (isRendererWindow(metaWindow) || metaWindow.skip_taskbar)
         return;
       const signals = [];
       signals.push(metaWindow.connect("notify::maximized-horizontally", () => {
@@ -1369,7 +1385,7 @@ var PauseOnMaximizeOrFullscreenModule = GObject3.registerClass(
         this.update();
     }
     onWindowRemoved(metaWindow) {
-      if (metaWindow.title?.includes(APPLICATION_ID) || metaWindow.skip_taskbar)
+      if (isRendererWindow(metaWindow) || metaWindow.skip_taskbar)
         return;
       this.windows = this.windows.filter((window) => {
         if (window.metaWindow === metaWindow) {
@@ -1411,7 +1427,7 @@ var PauseOnMaximizeOrFullscreenModule = GObject3.registerClass(
       this.update();
     }
     update() {
-      const metaWindows = this.windows.map(({ metaWindow }) => metaWindow).filter((w) => !w.title?.includes(APPLICATION_ID) && w.showing_on_its_workspace());
+      const metaWindows = this.windows.map(({ metaWindow }) => metaWindow).filter((w) => !isRendererWindow(w) && w.showing_on_its_workspace());
       const monitors = Main3.layoutManager.monitors;
       this.states.maximizedOrFullscreenOnAnyMonitor = metaWindows.some((w) => w.is_maximized() || w.fullscreen);
       const monitorsWithMaximized = metaWindows.reduce(
@@ -1526,7 +1542,7 @@ var PauseOnFocusModule = GObject3.registerClass(
     }
     update() {
       const focusWindow = this.display?.focus_window;
-      this.states.windowFocused = focusWindow !== null && focusWindow !== void 0 && focusWindow.appears_focused && !focusWindow.minimized && !(focusWindow.title?.includes(APPLICATION_ID) ?? false) && !focusWindow.skip_taskbar;
+      this.states.windowFocused = focusWindow !== null && focusWindow !== void 0 && focusWindow.appears_focused && !focusWindow.minimized && !isRendererWindow(focusWindow) && !focusWindow.skip_taskbar;
       this.logger.debug(
         `Window focused: ${this.states.windowFocused}, title: ${focusWindow?.title}, appears_focused: ${focusWindow?.appears_focused}`
       );

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.11
+
+- Live Core: normaliza `MetaWindowActor`/`MetaWindow` ao filtrar a janela do
+  renderer (`isRendererWindow`), corrigindo o vídeo aparecendo como janela na
+  visão geral do GNOME 51.2. O gerenciador também passa a reconhecer a janela
+  pelo título mesmo se a consulta ao cliente Wayland falhar.
+- Atualização da extensão Live Core é recarregada automaticamente ao abrir o
+  Vesper (sem exigir logout), incluindo a versão instalada anterior.
+
 ## 0.2.10
 
 - Layout de Papéis de parede: a lista “Imagens na rotação” agora exibe

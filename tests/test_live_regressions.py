@@ -41,6 +41,15 @@ class LiveRegressionTests(unittest.TestCase):
                 restart.assert_not_called()
                 stop.wait.assert_called_with(server.WATCHDOG_IDLE_INTERVAL)
 
+    def test_extension_normalizes_window_actor_for_overview_filter(self):
+        source = (server.LIVECORE_BUNDLE_DIR / "extension.js").read_text(encoding="utf-8")
+        self.assertIn("function isRendererWindow(window)", source)
+        self.assertIn("window.get_meta_window()", source)
+        self.assertNotIn("actor.meta_window?.title?.includes(APPLICATION_ID)", source)
+        self.assertNotIn("window.title?.includes(APPLICATION_ID)", source)
+        self.assertIn("(actor) => !isRendererWindow(actor)", source)
+        self.assertIn("isRendererWindow(window) ? false", source.replace("const isRenderer = isRendererWindow(window);\n          return isRenderer ? false", "isRendererWindow(window) ? false"))
+
     def test_livecore_upgrade_preserves_custom_and_backs_up_known(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(server, "HANABI_DIR", Path(tmp)), \

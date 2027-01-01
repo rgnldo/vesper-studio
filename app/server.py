@@ -45,7 +45,7 @@ from child_env import external_env  # noqa: E402
 
 APP_ID = "vesper-studio"
 APP_TITLE = "Vesper"
-VERSION = "0.2.10"
+VERSION = "0.2.11"
 
 HOME = Path.home().resolve()
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (HOME / ".cache"))
@@ -2961,6 +2961,7 @@ LIVECORE_PREVIOUS = {
     "2a5e646972f9a9996ecd12a70cadbe4b1952dac5a0cdeeb3e4082886145757a9",
     "5d45d5947789e66f96a330d4d0672715067ab1e913be5cd868210c69437bbfdc",
     "5326727fb8d427141fb06245d1eac369ac6090138051a6d5a9a258027d08314e",
+    "b85d90017e53d917a4eab1e27dc7b1e24d1de6f32f71782da64de56a869e76e8",
 }
 
 
@@ -4253,7 +4254,18 @@ def main() -> int:
         changed = livecore_update_script()
         renderer_changed = livecore_update_script("renderer/renderer.js")
         if changed or renderer_changed:
-            print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
+            reloaded = False
+            if (not DRY_RUN and hanabi_installed()
+                    and HANABI_UUID in shell_enabled_extensions()):
+                # Recarrega o código novo da extensão Sem exigir logout.
+                run_cmd(["gnome-extensions", "disable", HANABI_UUID], check=False, timeout=10)
+                time.sleep(0.4)
+                res = run_cmd(["gnome-extensions", "enable", HANABI_UUID], check=False, timeout=10)
+                reloaded = res.returncode == 0
+            if reloaded:
+                print("Live Core atualizado e recarregado.", flush=True)
+            else:
+                print("Live Core atualizado. Saia e entre novamente na sessão do GNOME.", flush=True)
 
     # Garante o clone embutido do Blur my Shell (com preset da configuração atual).
     blurmy_ensure_installed()
